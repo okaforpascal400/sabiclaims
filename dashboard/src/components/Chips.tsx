@@ -52,6 +52,11 @@ export function VerdictChip({ verdict }: Readonly<{ verdict: Verdict }>) {
   );
 }
 
+// A claim the customer answered after a referral, so it doesn't read as new.
+export function ResubmittedChip() {
+  return <span className="chip resubmitted">Resubmitted by customer</span>;
+}
+
 // Whether the agent's decision and payout match the handler's.
 export function RightChip({ right }: Readonly<{ right: boolean }>) {
   return right ? (

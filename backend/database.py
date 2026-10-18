@@ -27,6 +27,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    exists,
     insert,
     inspect,
     select,
@@ -197,6 +198,9 @@ decisions = Table(
     # Why the Gateway refused to pay an approval, which then waits for sign-off.
     Column("gateway_refusal", Text),
 )
+# Who sent a referral back to the agent when the customer answered it with a
+# document on WhatsApp. The claim agent's harness reads the same words.
+CUSTOMER_ON_WHATSAPP = "the customer on WhatsApp"
 # The decisions handlers sent back to the agent, each with its note, who sent it
 # back and when.
 sent_back_decisions = Table(
@@ -630,6 +634,12 @@ claim_view = (
         decisions.c.gateway_refusal,
         payments.c.amount,
         payments.c.paid_at,
+        exists()
+        .where(
+            sent_back_decisions.c.claim_id == claims.c.claim_id,
+            sent_back_decisions.c.sent_back_by == CUSTOMER_ON_WHATSAPP,
+        )
+        .label("resubmitted_by_customer"),
     )
     .join(customers, customers.c.customer_id == claims.c.customer_id)
     .outerjoin(decisions, decisions.c.claim_id == claims.c.claim_id)

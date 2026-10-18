@@ -76,6 +76,7 @@ from backend.scoreboard import (
     seconds_between,
     to_run_claim,
 )
+from backend.stale_drafts import close_stale_drafts
 from backend.stops import stop_runs
 
 # A copy's id is its original's with the evaluation's number, such as CLM-1104-E7.
@@ -492,6 +493,7 @@ def get_latest_dispatch(db: Database) -> Run | None:
 )
 def start_dispatch(request: StartDispatchRequest, db: Database) -> RunStarted:
     """Start a dispatch with up to N claim agents at once, which the agent works."""
+    close_stale_drafts(db)
     clear_the_way(db)
     current = version_row(db, current_version_number(db))
     row = new_run(db, RunKind.DISPATCH, request.model_dump(), current)

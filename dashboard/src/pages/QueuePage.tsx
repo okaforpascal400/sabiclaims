@@ -8,7 +8,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { api, type Status, statuses } from "../api";
-import { DecisionChip, StatusChip } from "../components/Chips";
+import { DecisionChip, ResubmittedChip, StatusChip } from "../components/Chips";
 import { ClaimLink } from "../components/ClaimLink";
 import { StateMessage } from "../components/StateMessage";
 import { DispatchPanel } from "../components/DispatchPanel";
@@ -91,6 +91,12 @@ export function QueuePage() {
                   <td className="nowrap">{date(claim.submitted_on)}</td>
                   <td>
                     <StatusChip status={claim.status} />
+                    {claim.resubmitted_by_customer && (
+                      <>
+                        {" "}
+                        <ResubmittedChip />
+                      </>
+                    )}
                   </td>
                   <td>
                     {claim.decision && (

@@ -30,6 +30,9 @@ class IntakeContext:
     customer_name: str
     turn_id: str
     route: Route
+    # Whether the chat's claim has been submitted, after which a photo is read but
+    # attached to nothing until the model attaches it to a referred claim.
+    submitted: bool = False
 
 
 class ReadyToSubmit(BaseModel):
@@ -133,6 +136,15 @@ def record_customer_has_no(
     )
 
 
+@tool
+def attach_to_claim(
+    message_id: Annotated[int, "The customer's message with the photo"],
+    runtime: ToolRuntime[IntakeContext],
+) -> str:
+    """Add a document the customer sent to their referred claim, to be worked again."""
+    return as_json(app_api.attach_to_referred_claim(chat_of(runtime), message_id))
+
+
 DRAFT_TOOLS: list[BaseTool] = [
     get_my_policies,
     get_my_claims,
@@ -141,5 +153,6 @@ DRAFT_TOOLS: list[BaseTool] = [
     set_items,
     note_documents_needed,
     record_customer_has_no,
+    attach_to_claim,
 ]
 INTAKE_TOOLS = DRAFT_TOOLS + CONTEXT_TOOLS

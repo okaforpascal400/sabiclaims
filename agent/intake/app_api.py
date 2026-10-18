@@ -122,5 +122,10 @@ def show_summary(chat_id: str) -> dict[str, Any]:
     return call_as_intake("POST", chat_path(chat_id, "/draft/summary"))
 
 
+def attach_to_referred_claim(chat_id: str, message_id: int) -> dict[str, Any]:
+    path = chat_path(chat_id, "/referral-documents")
+    return call_as_intake("POST", path, json={"message_id": message_id})
+
+
 def submit_draft(chat_id: str) -> dict[str, Any]:
     return call_as_intake("POST", chat_path(chat_id, "/draft/submission"))

@@ -538,10 +538,14 @@ def work_claim(
     claim_id: str, run_id: str | None, agent: ClaimAgent, tags: Tags = ()
 ) -> str:
     """Work one claim from a clean start, as a new attempt, in the run given if any,
-    and report how it ended."""
+    and report how it ended. A claim the customer answered after a referral starts
+    with their note."""
     claim = api.start_claim(claim_id, str(uuid.uuid4()))
     config = claim_config(claim, WORK_CLAIM, run_id, tags)
-    return work_on(claim, begin(claim_id), config, run_id, agent)
+    start = begin(claim_id)
+    if answered := handler_answer.customer_answer(claim):
+        start["messages"].append(answered)
+    return work_on(claim, start, config, run_id, agent)
 
 
 def carry_on(

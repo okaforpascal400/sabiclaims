@@ -135,8 +135,9 @@ RecordedStepKind = Literal[
     "refusal",
     "error",
 ]
-# A handler's note on a decision sent back, which only the app records.
-StepKind = RecordedStepKind | Literal["sent_back"]
+# A handler's note on a decision sent back, and a document the customer sent on
+# WhatsApp after a referral, which only the app records.
+StepKind = RecordedStepKind | Literal["sent_back", "customer_document"]
 MOST_AGENTS = 25
 NOTE_LENGTH = 1000
 Agents = Annotated[
@@ -220,6 +221,9 @@ class SentBackDecision(DecisionRecord):
     sent_back_at: str
 
 
+RESUBMITTED = "The customer answered a referral with a document on WhatsApp"
+
+
 class ClaimSummary(BaseModel):
     claim_id: str
     customer_name: str
@@ -232,6 +236,7 @@ class ClaimSummary(BaseModel):
     payout: float | None
     resuming: bool = Field(description="A resume is working on the claim")
     source: ClaimSource
+    resubmitted_by_customer: bool = Field(description=RESUBMITTED)
 
 
 class Claim(BaseModel):
@@ -267,6 +272,7 @@ class Claim(BaseModel):
     flagged_documents: list[FlaggedDocument] = Field(
         description="Documents the check flagged and kept out of the claim"
     )
+    resubmitted_by_customer: bool = Field(description=RESUBMITTED)
 
 
 class Trip(BaseModel):
@@ -1493,3 +1499,9 @@ class UsageRequest(BaseModel):
 
 class UsageRecorded(BaseModel):
     intake_model_call_id: int
+
+
+class ReferralDocumentRequest(BaseModel):
+    message_id: int = Field(
+        description="The customer's message with the photo of the document"
+    )

@@ -24,6 +24,7 @@ def test_list_claims(client):
         "payout": None,
         "resuming": False,
         "source": "queue",
+        "resubmitted_by_customer": False,
     }
 
 

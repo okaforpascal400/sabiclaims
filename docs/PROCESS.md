@@ -15,6 +15,17 @@ The checks need no network and never read `.env`: the tests use SQLite, a stub m
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 
+On a machine short of memory, run the Python check in parts, one after another: the backend's tests, then the agent's and the context layer's, then one coverage report over both. Every test still runs, and the 80% threshold applies to the combined report; each part turns off its own threshold and report, since neither covers the whole code alone. If a part runs out of memory, run it again with `-n 1`.
+
+```
+uv run ruff format --check
+uv run ruff check
+npx pyright --threads
+uv run pytest -q -n 2 --dist worksteal -o addopts=--import-mode=importlib --cov --cov-report= --cov-fail-under=0 backend
+uv run pytest -q -n 2 --dist worksteal -o addopts=--import-mode=importlib --cov --cov-append --cov-report= --cov-fail-under=0 agent context
+uv run coverage report --show-missing
+```
+
 ## Planning
 
 When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code.

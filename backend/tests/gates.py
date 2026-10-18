@@ -219,6 +219,11 @@ INTAKE_OPERATIONS = {
     ),
     "get_message_media": ("GET", f"{INTAKE_MESSAGE}/media", None),
     "get_intake_models": ("GET", f"{INTAKE_CHAT}/models", None),
+    "attach_to_referred_claim": (
+        "POST",
+        f"{INTAKE_CHAT}/referral-documents",
+        {"message_id": 1},
+    ),
     "record_intake_usage": (
         "POST",
         f"{INTAKE_CHAT}/model-usage",

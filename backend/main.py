@@ -10,7 +10,13 @@ from fastapi import Depends, FastAPI, HTTPException
 from mangum import Mangum
 from sqlalchemy import Connection, RowMapping, delete, insert, select, update
 
-from backend import agent_api, agent_service, dashboard, whatsapp_settings
+from backend import (
+    agent_api,
+    agent_service,
+    claim_updates,
+    dashboard,
+    whatsapp_settings,
+)
 from backend.calculation import (
     attempts_calculation,
     clear_calculation,
@@ -20,6 +26,7 @@ from backend.configuration import router as configuration
 from backend.copilot import router as copilot
 from backend.customers import router as customers_router
 from backend.database import (
+    CUSTOMER_ON_WHATSAPP,
     claim_view,
     claims,
     decisions,
@@ -39,12 +46,15 @@ from backend.dependencies import (
     AgentKey,
     Database,
     HandlerOrAgent,
+    IntakeKey,
     SignedIn,
     SignedInHandler,
     senior,
 )
 from backend.documents import manual_version
 from backend.improvement import router as improvement
+from backend.intake import CHAT as INTAKE_CHAT
+from backend.intake import Chat, customers_message
 from backend.intake import router as intake
 from backend.lookups import (
     A_COPY,
@@ -65,6 +75,7 @@ from backend.models import (
     HoldRequest,
     ModelCall,
     ModelCallRequest,
+    MyClaim,
     NewStep,
     PaymentRequest,
     Payout,
@@ -73,6 +84,7 @@ from backend.models import (
     Plans,
     Policy,
     PreviousClaim,
+    ReferralDocumentRequest,
     SendBackRequest,
     StartRequest,
     Status,
@@ -100,6 +112,10 @@ NOT_IN_PROGRESS = "Claim {claim_id} is not in progress"
 ALREADY_DECIDED = "Claim {claim_id} has already been decided"
 NOT_WAITING = "Claim {claim_id} is not waiting"
 NOT_SENT_BACK = "Claim {claim_id} isn't sent back"
+NO_REFERRAL = "This chat has no referred claim waiting for a document"
+NOT_A_DOCUMENT = "Message {message_id} holds no document we could use"
+CUSTOMER_SENT = "The customer sent {name} on WhatsApp, now in the claim's documents."
+CUSTOMER_DOCUMENT = "Customer sent a document on WhatsApp: {name}"
 
 log = logging.getLogger(__name__)
 
@@ -477,7 +493,9 @@ def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Cl
         set_status(db, claim_id, Status.DECIDED)
     elif needs_sign_off(payout, limit):
         set_status(db, claim_id, Status.WAITING_FOR_SIGN_OFF)
-    return claim_in_full(db, claim_id)
+    decided = claim_in_full(db, claim_id)
+    claim_updates.tell(db, decided, claim_updates.kind_after_decision(decided))
+    return decided
 
 
 @app.post(
@@ -522,7 +540,9 @@ def pay_claim(claim_id: str, request: PaymentRequest, db: Database) -> Claim:
         )
     record_payment(db, claim)
     set_status(db, claim_id, Status.DECIDED)
-    return claim_in_full(db, claim_id)
+    paid = claim_in_full(db, claim_id)
+    claim_updates.tell(db, paid, claim_updates.Update.PAID)
+    return paid
 
 
 @app.post(
@@ -543,7 +563,9 @@ def hold_payment(claim_id: str, request: HoldRequest, db: Database) -> Claim:
         .values(gateway_refusal=request.reason)
     )
     set_status(db, claim_id, Status.WAITING_FOR_SIGN_OFF)
-    return claim_in_full(db, claim_id)
+    held = claim_in_full(db, claim_id)
+    claim_updates.tell(db, held, claim_updates.Update.HELD)
+    return held
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
@@ -556,6 +578,7 @@ def sign_off_claim(claim_id: str, handler: SignsOffOverTheLimit, db: Database) -
         .values(signed_off_by=handler.name, signed_off_at=now())
     )
     record_payment(db, claim)
+    claim_updates.tell(db, claim_in_full(db, claim_id), claim_updates.Update.PAID)
     db.commit()
     ask_to_resume(claim_id)
     return claim_in_full(db, claim_id)
@@ -628,3 +651,73 @@ app.router.routes.append(dashboard.mount)
 
 # AWS Lambda's entry point. Nothing seeds the database there.
 handler = Mangum(app, lifespan="off")
+
+
+def referred_claim(db: Connection, chat_id: str) -> RowMapping:
+    """The chat's latest claim, when it was referred to a handler, or raise a 409.
+    An evaluation's copy is never answered this way."""
+    query = (
+        claim_view.where(claims.c.chat_id == chat_id, claims.c.evaluation_id.is_(None))
+        .order_by(claims.c.claim_id.desc())
+        .limit(1)
+    )
+    claim = db.execute(query).mappings().first()
+    if (
+        claim is None
+        or claim["status"] != Status.DECIDED
+        or claim["decision"] != DecisionKind.REFER
+    ):
+        raise HTTPException(409, NO_REFERRAL)
+    return claim
+
+
+def usable_document(message: RowMapping) -> dict[str, Any]:
+    """The document read from a customer's photo, when it could be read and the
+    check passed it, as a claim's documents hold one, or raise a 409."""
+    read, screening = message["document"] or {}, message["screening"] or {}
+    if not (read.get("readable") and read.get("name") and read.get("type")):
+        raise HTTPException(
+            409, NOT_A_DOCUMENT.format(message_id=message["message_id"])
+        )
+    if screening.get("instructions_found", True):
+        raise HTTPException(
+            409, NOT_A_DOCUMENT.format(message_id=message["message_id"])
+        )
+    return {
+        "name": read["name"],
+        "type": read["type"],
+        "content": read["content"] or "",
+    }
+
+
+@app.post(
+    INTAKE_CHAT + "/referral-documents",
+    operation_id="attach_to_referred_claim",
+    dependencies=[IntakeKey],
+)
+def attach_to_referred_claim(
+    request: ReferralDocumentRequest, chat: Chat, db: Database
+) -> MyClaim:
+    """Add a document sent after a referral, and put the claim back in the queue."""
+    message = customers_message(db, chat["chat_id"], request.message_id)
+    document = usable_document(message)
+    claim = referred_claim(db, chat["chat_id"])
+    claim_id = claim["claim_id"]
+    note = CUSTOMER_SENT.format(name=document["name"])
+    keep(db, claim, note, CUSTOMER_ON_WHATSAPP)
+    db.execute(delete(decisions).where(decisions.c.claim_id == claim_id))
+    clear_calculation(db, claim_id)
+    record = claim["record"] | {"documents": [*claim["record"]["documents"], document]}
+    if not move_claim(db, claim_id, Status.DECIDED, Status.WAITING, record=record):
+        raise HTTPException(409, NO_REFERRAL)
+    add_step(
+        db,
+        claim_id,
+        claim["thread_id"],
+        NewStep(
+            kind="customer_document",
+            content=CUSTOMER_DOCUMENT.format(name=document["name"]),
+            sources=[],
+        ),
+    )
+    return MyClaim(**record | {"status": Status.WAITING})

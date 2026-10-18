@@ -161,6 +161,7 @@ export const claim: Claim = {
   decision: null,
   payment: null,
   sent_back_decisions: [],
+  resubmitted_by_customer: false,
 };
 
 export const summary: ClaimSummary = {
@@ -174,6 +175,7 @@ export const summary: ClaimSummary = {
   decision: null,
   payout: null,
   resuming: false,
+  resubmitted_by_customer: false,
 };
 
 export const policy: Policy = {

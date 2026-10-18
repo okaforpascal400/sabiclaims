@@ -174,7 +174,7 @@ The documents read from photos are attached to the draft by `take_in` itself, no
 - A send back from a handler sends nothing; the customer hears when the claim is decided again.
 - **No message carries another customer's name, a date of birth or an address.** They go only to the chat's own customer, by construction, and the tests check every kind of message for these fields.
 - **Outside the 24-hour window**, measured from the customer's last message, each kind of update goes as an approved template, one per kind, named in `backend/whatsapp.py`. In a simulated chat, the outbox records which template it would have used.
-- **A document after a referral:** the customer sends a photo in the same chat. The intake agent reads it in `take_in` as usual, and attaches it with `attach_to_claim`. The app adds it to the claim's documents, keeps the referral in `sent_back_decisions` with a note from the customer ("The customer sent: ..."), and moves the claim to `sent_back`, so the next dispatch works it. This needs a small change to the claim agent's harness (see the questions).
+- **A document after a referral:** the customer sends a photo in the same chat. The intake agent reads it in `take_in` as usual, and attaches it with `attach_to_claim`. The app adds it to the claim's documents, keeps the referral in `sent_back_decisions` with a note from the customer ("The customer sent ... on WhatsApp"), records the step "Customer sent a document on WhatsApp: <name>" on the referred attempt, and moves the claim back to `waiting`, marked "Resubmitted by customer" in the queue and on its page. The next dispatch works it as a fresh attempt, whose first message carries the customer's note and the document. This needs a small change to the claim agent's harness (see the questions). [Built in phase 4 as back to `waiting`, not `sent_back`; see phase 4.]
 
 ### Records
 
@@ -324,16 +324,21 @@ New tables, all emptied by `npm run seed`:
 
 **What it builds:** the update messages on decided, paid, held and referred WhatsApp claims, written from the claim's record; the templates outside the 24-hour window; a document sent after a referral going back to the queue; and closing drafts left for 30 days.
 
+**Built:** [Changed while building phase 4: a referral answered with a document puts the claim back to `waiting`, not `sent_back`. A referred claim's graph has ended, and a waiting claim already starts a fresh attempt on a fresh thread, where the claim agent's check reads every document again; so the harness change is only that a fresh attempt starts with the customer's note and the document they sent, when the newest decision sent back is theirs. The claim page shows the step "Customer sent a document on WhatsApp: <name>" before the new attempt's steps, and the queue and the claim page mark the claim "Resubmitted by customer" (`resubmitted_by_customer` on a claim and its queue line), so it doesn't read as a new claim. The intake side's `attach_to_claim` names only the customer's message: the app finds the chat's own referred claim and attaches the document it recorded when the photo was read and checked, never text from the model. Once a chat's claim is submitted, a photo is read and checked but attached to nothing, until the model attaches it to the referred claim. The text inside the 24-hour window and the template outside it are chosen in one place, the outbox.]
+
 **Why its own phase:** it touches the claim operations every claim goes through, so it's kept small and tested on its own. For claims that didn't come in on WhatsApp, nothing changes.
 
-- [ ] pytest: an approval paid at once sends one message, starting with the decision and amount; a payout lower than the amount claimed shows the calculation line by line; a held approval says a senior handler checks it first; a sign-off sends "paid"; a decline names the section and gives the reason; a referral says a handler will look at it, and which document when it asks for one
-- [ ] pytest: a claim from the queue sends nothing; a send back sends nothing
-- [ ] pytest: no update message contains a date of birth, an address, or another customer's name (each kind checked against every customer's fields)
-- [ ] pytest: outside 24 hours since the customer's last message, each kind goes as its template; inside, as a text
-- [ ] pytest: a referred WhatsApp claim answered with a photo in its chat gets the document added, the referral kept in `sent_back_decisions` with the customer's note, and status `sent_back`; the claim agent's harness works it on a fresh thread with the note, and the new document is checked again by the claim agent's check
-- [ ] pytest: a claim from another chat, a claim that isn't referred, or a copy can't be answered this way (409)
-- [ ] pytest: a draft untouched for 30 days is closed when a message arrives or a dispatch starts, and the customer is told
-- [ ] `npm run check` passes
+- [x] pytest: an approval paid at once sends one message, starting with the decision and amount; a payout lower than the amount claimed shows the calculation line by line; a held approval says a senior handler checks it first; a sign-off sends "paid"; a decline names the section and gives the reason; a referral says a handler will look at it, and which document when it asks for one
+- [x] pytest: a claim from the queue sends nothing; a send back sends nothing
+- [x] pytest: no update message contains a date of birth, an address, or another customer's name (each kind checked against every customer's fields)
+- [x] pytest: outside 24 hours since the customer's last message, each kind goes as its template; inside, as a text
+- [x] pytest: a referred WhatsApp claim answered with a photo in its chat gets the document added, the referral kept in `sent_back_decisions` with the customer's note, and status `waiting`; the claim agent's harness works it on a fresh thread with the note, and the new document is checked again by the claim agent's check
+- [x] pytest: the answered claim has the step "Customer sent a document on WhatsApp: Northwind cancellation letter" and `resubmitted_by_customer` on the claim and its queue line; a referral no customer answered isn't marked
+- [x] pytest: the fresh attempt's first message carries the customer's note and the document's name, type and content, which the model reads only after the claim agent's check passes
+- [x] vitest: the queue line and the claim page show "Resubmitted by customer"; the step shows as a customer reply; the referral reads "Answered by the customer on WhatsApp"
+- [x] pytest: a claim from another chat, a claim that isn't referred, or a copy can't be answered this way (409)
+- [x] pytest: a draft untouched for 30 days is closed when a message arrives or a dispatch starts, and the customer is told
+- [x] `npm run check` passes (on this laptop, as agreed: `check:python` in parts as `docs/PROCESS.md` gives it, 1049 tests and 99% combined coverage; `check:ts` on its own, its vitest run on one worker after two tests that passed alone timed out under load; then the end-to-end tests)
 
 ## Phase 5: What the team sees: the WhatsApp page, the chat, the simulator and the Copilot
 

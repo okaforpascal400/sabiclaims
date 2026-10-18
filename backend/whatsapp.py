@@ -24,7 +24,50 @@ TEXT_LIMIT = 4096
 BUTTONS_BODY_LIMIT = 1024
 BUTTON_TITLE_LIMIT = 20
 
+# The approved templates our updates go as outside WhatsApp's 24-hour window, by
+# the kind of update, each with its approved wording, whose {{1}}, {{2}} and so on
+# are its body's parameters in order.
+TEMPLATES = {
+    "paid": "undercover_claim_paid",
+    "held": "undercover_claim_held",
+    "declined": "undercover_claim_declined",
+    "referred": "undercover_claim_referred",
+    "draft_closed": "undercover_draft_closed",
+}
+TEMPLATE_WORDING = {
+    "undercover_claim_paid": (
+        "Good news: your UnderCover claim {{1}} is approved, and we've paid you "
+        "{{2}}. Reply here if you'd like to see how we worked it out."
+    ),
+    "undercover_claim_held": (
+        "Good news: your UnderCover claim {{1}} is approved. A senior claims "
+        "handler is reviewing the payment, and we'll message you here as soon as "
+        "it's paid."
+    ),
+    "undercover_claim_declined": (
+        "We're sorry: we can't pay your UnderCover claim {{1}}. The decision relies "
+        "on {{2}} of your policy wording. {{3}}"
+    ),
+    "undercover_claim_referred": (
+        "Your UnderCover claim {{1}} needs a closer look, so a claims handler will "
+        "review it, usually within a day. {{2}} If they need a document from you, "
+        "you can send a photo of it here, in this chat."
+    ),
+    "undercover_draft_closed": (
+        "We've closed the claim you started with UnderCover on {{1}}, as we haven't "
+        "heard from you for 30 days. Message us here any time to start again."
+    ),
+}
+
 meta = httpx.Client(base_url=GRAPH_API, timeout=TIMEOUT)
+
+
+def template_text(name: str, parameters: list[str]) -> str:
+    """A template's wording with its parameters in place, as the customer reads it."""
+    text = TEMPLATE_WORDING[name]
+    for number, parameter in enumerate(parameters, start=1):
+        text = text.replace(f"{{{{{number}}}}}", parameter)
+    return text
 
 
 def pieces_of(text: str) -> list[str]:

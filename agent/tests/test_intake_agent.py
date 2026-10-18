@@ -35,6 +35,7 @@ from agent.tests.intake_driver import FLAG_ME, Intake, reading
 from agent.tests.invoking import HEALTH
 from agent.tests.stubs import StubModel, call, on_openrouter, stub
 from backend.database import chat_messages, drafts, engine, intake_model_calls
+from backend.tests.claim_requests import record_decision, start
 from backend.tests.intake_requests import (
     TYLERS_POLICY,
     draft_path,
@@ -42,6 +43,7 @@ from backend.tests.intake_requests import (
     turn_path,
 )
 from backend.tests.rows import count
+from backend.tests.whatsapp_claims import REFERRAL
 
 INTAKE = Path(__file__).parents[1] / "intake"
 # The intake agent's own way to its models, before the tests stand in for it.
@@ -592,3 +594,37 @@ def test_the_tools_read_and_record_for_the_chats_customer(chat):
     assert draft["documents_needed"] == [receipt]
     assert draft["documents_asked_for"] == ["receipt"]
     assert draft["customer_has_no"] == [dinner]
+
+
+# A document after a referral.
+
+
+def attach_the_photo(messages):
+    """The model's call attaching the photo it was told of, by its message's id."""
+    message_id = int(re.findall(r"message (\d+)", str(messages[-1].content))[-1])
+    return call("attach_to_claim", message_id=message_id)
+
+
+def test_a_photo_after_a_referral_is_attached_to_the_claim_by_the_model(chat):
+    ready_for_the_summary(chat)
+    chat.press("Submit claim")
+    chat.work()
+    start(chat.client, "CLM-1902")
+    record_decision(
+        chat.client, "CLM-1902", decision="refer", payout=0, reason=REFERRAL
+    )
+    letter = "NW 1184 on August 25, 2026 was cancelled."
+    chat.reader = stub(reading(name="Airline letter", type="letter", content=letter))
+    chat.conversation = stub(attach_the_photo, "Thanks, that's with the handler now.")
+    chat.send(PHOTO, "image/jpeg")
+    assert chat.work()["status"] == "done"
+    told = chat.conversation.prompts[0][-1].content
+    assert "isn't attached to anything" in told
+    claim = chat.client.get("/api/claims/CLM-1902").json()
+    assert claim["status"] == "waiting"
+    assert claim["documents"][-1]["name"] == "Airline letter"
+    drafted = [
+        d["name"] for (documents,) in rows(drafts, "documents") for d in documents
+    ]
+    assert "Airline letter" not in drafted
+    assert chat.replies()[-1] == "Thanks, that's with the handler now."

@@ -2,6 +2,7 @@ import {
   Ban,
   BookOpen,
   History,
+  MessageCircle,
   NotebookPen,
   Shield,
   Undo2,
@@ -120,6 +121,12 @@ function StepBody({ step }: Readonly<{ step: Step }>) {
   if (step.kind === "sent_back")
     return (
       <Marked icon={Undo2} label="Handler's note">
+        <span className="step-text">{step.content}</span>
+      </Marked>
+    );
+  if (step.kind === "customer_document")
+    return (
+      <Marked icon={MessageCircle} label="Customer reply">
         <span className="step-text">{step.content}</span>
       </Marked>
     );

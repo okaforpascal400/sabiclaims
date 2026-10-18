@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { Link, useParams } from "react-router";
 import { api, type Claim } from "../api";
-import { StatusChip } from "../components/Chips";
+import { ResubmittedChip, StatusChip } from "../components/Chips";
 import { ContextUsed } from "../components/ContextUsed";
 import { DecisionPanel } from "../components/DecisionPanel";
 import { StateMessage } from "../components/StateMessage";
@@ -45,7 +45,12 @@ export function ClaimPage() {
           </>
         }
         title={claim.summary}
-        status={<StatusChip status={claim.status} />}
+        status={
+          <>
+            <StatusChip status={claim.status} />
+            {claim.resubmitted_by_customer && <ResubmittedChip />}
+          </>
+        }
         lead={
           claim.evaluation_id ? (
             <>

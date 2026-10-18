@@ -20,6 +20,7 @@ from agent.intake import app_api
 from agent.intake.graph import (
     BUTTON,
     SUBMIT_ANSWER,
+    SUBMITTED_STATUS,
     IntakeGraph,
     Models,
     Named,
@@ -55,6 +56,7 @@ class Turn:
     chat_id: str
     customer_name: str
     record: dict[str, Any]
+    submitted: bool = False
 
     @property
     def turn_id(self) -> str:
@@ -69,7 +71,8 @@ def the_turn(chat_id: str, turn_id: str) -> Turn:
     record = app_api.get_intake_turn(chat_id, turn_id)
     if record["status"] != app_api.WORKING:
         raise NotThisTurn(NOT_THE_TURN.format(turn_id=turn_id))
-    return Turn(chat_id, chat["customer_name"], record)
+    submitted = chat["status"] == SUBMITTED_STATUS
+    return Turn(chat_id, chat["customer_name"], record, submitted)
 
 
 def named(choice: dict[str, Any]) -> Named:
@@ -133,6 +136,7 @@ def work(turn: Turn, start: Start, saver: BaseCheckpointSaver[Any]) -> None:
             turn.customer_name,
             turn.turn_id,
             tool_route.from_environment(),
+            turn.submitted,
         )
         graph.invoke(start(graph, config), config, context=context, durability="sync")
         tell_the_app(turn, graph.get_state(config))

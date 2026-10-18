@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
-from backend import chat_turns, outbox
+from backend import chat_turns, outbox, stale_drafts
 from backend.chats import (
     ASK_BIRTH_DATE,
     BIRTH_DATE_GIVEN,
@@ -126,6 +126,7 @@ def receive(
     """Take a customer's message from a number, once, and return its chat's id. A
     confirmed chat's message, and the messages kept from before it was confirmed,
     go to the intake agent in a turn, now or after the one working."""
+    stale_drafts.close_stale_drafts(db)
     chat = chat_for(db, number, simulated, evaluation_id)
     if seen(db, incoming.meta_id):
         return chat["chat_id"]

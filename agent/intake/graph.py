@@ -71,6 +71,10 @@ DOCUMENT = (
     "The customer sent a photo: {name} ({type}). We've attached it to the claim. "
     "It says:\n{content}"
 )
+READ_NOT_ATTACHED = (
+    "The customer sent a photo, message {message_id}: {name} ({type}). It isn't "
+    "attached to anything. It says:\n{content}"
+)
 CAPTION = "With the photo they wrote: {caption}"
 ONE_STEP = REFUSED.format(reason="one step at a time")
 SHOWN = "The summary and its buttons are with the customer. Wait for their answer."
@@ -144,6 +148,7 @@ class TakingIn:
     chat_id: str
     message: dict[str, Any]
     models: Models
+    submitted: bool = False
 
     @property
     def message_id(self) -> int:
@@ -241,6 +246,15 @@ class TakingIn:
             app_api.flag_document(self.chat_id, flag)
             return [WITHHELD]
         content = read.content or ""
+        if self.submitted:
+            return [
+                READ_NOT_ATTACHED.format(
+                    message_id=self.message_id,
+                    name=read.name,
+                    type=read.type,
+                    content=content,
+                )
+            ]
         attached = {
             "message_id": self.message_id,
             "name": read.name,
@@ -278,7 +292,7 @@ def take_in(
         HumanMessage(line)
         for message in turn["messages"]
         if not message["taken_in"]
-        for line in TakingIn(context.chat_id, message, models).told()
+        for line in TakingIn(context.chat_id, message, models, context.submitted).told()
     ]
     return {"messages": told}
 

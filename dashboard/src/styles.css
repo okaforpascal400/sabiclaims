@@ -556,6 +556,7 @@ p {
 
 .status-waiting,
 .version-current,
+.resubmitted,
 .grade-B {
   background: var(--cerulean);
   color: #ffffff;

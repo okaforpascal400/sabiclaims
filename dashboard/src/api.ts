@@ -27,8 +27,10 @@ export type StepKind =
   | "memory_save"
   | "refusal"
   | "error"
-  // A handler's note on a decision sent back, which only the app records.
-  | "sent_back";
+  // A handler's note on a decision sent back, and a document the customer
+  // sent on WhatsApp after a referral, which only the app records.
+  | "sent_back"
+  | "customer_document";
 
 export interface ClaimSummary {
   claim_id: string;
@@ -42,6 +44,8 @@ export interface ClaimSummary {
   payout: number | null;
   // A resume is working on the claim, so a dispatch leaves it alone.
   resuming: boolean;
+  // The customer answered a referral with a document on WhatsApp.
+  resubmitted_by_customer: boolean;
 }
 
 export interface Item {
@@ -129,6 +133,8 @@ export interface Claim {
   payment: Payment | null;
   // Oldest first.
   sent_back_decisions: SentBackDecision[];
+  // The customer answered a referral with a document on WhatsApp.
+  resubmitted_by_customer: boolean;
 }
 
 export interface Policy {

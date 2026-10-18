@@ -65,6 +65,7 @@ def scored(agent, handler, seconds, grade=None):
         payout=payout,
         resuming=False,
         source=ClaimSource.QUEUE,
+        resubmitted_by_customer=False,
         started_at=None,
         seconds=seconds,
         model_cost=0.01,

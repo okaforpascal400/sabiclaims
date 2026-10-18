@@ -54,7 +54,7 @@ The intake agent collects. It never decides, never promises an outcome or an amo
 ### 6. Telling the customer
 
 - When a claim that came in on WhatsApp is decided, paid, held for a handler's sign-off, or referred, our app sends the customer a message, written by code from the claim's record, following the claims manual's section 12: the decision and the amount first, the calculation line by line when the payout is less than the amount claimed, the section of the wording quoted for a decline, and for a referral that needs a document, exactly which document.
-- A customer can answer a document request by sending the document in the same chat. The intake agent attaches it to the claim, which goes back to the queue as sent back, with a note from the customer, and the next dispatch works it again.
+- A customer can answer a document request by sending the document in the same chat. The intake agent attaches it to the claim, which goes back to the queue as waiting, marked as resubmitted by the customer, with a note from the customer, and the next dispatch works it again. [Changed while building: back to waiting rather than sent back, since a referred claim's work has ended and a waiting claim starts a fresh attempt.]
 - Outside WhatsApp's 24-hour window, our app sends these as approved message templates, one for each kind of update.
 - No message names another customer, quotes a medical detail to anyone but the customer, or includes the customer's date of birth or address.
 

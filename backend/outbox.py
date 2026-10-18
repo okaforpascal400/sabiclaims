@@ -1,10 +1,13 @@
 """Every message we send on WhatsApp: recorded on its chat first, so the dashboard and
 the simulator show exactly what was sent, then sent through Meta's Cloud API, unless
 the chat is simulated or WhatsApp isn't set up, when nothing leaves the app. A send
-Meta refuses is logged, and the message stays recorded without Meta's id for it."""
+Meta refuses is logged, and the message stays recorded without Meta's id for it. An
+update the customer didn't ask for goes as a text inside WhatsApp's 24-hour window,
+measured from their last message, and as its approved template outside it."""
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import Connection, RowMapping, insert, update
@@ -15,6 +18,8 @@ from backend.models import Direction, MessageKind
 from backend.whatsapp_settings import cloud_api
 
 log = logging.getLogger(__name__)
+
+WINDOW = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -83,3 +88,18 @@ def send(db: Connection, chat: RowMapping, message: Outgoing) -> int:
         .values(meta_id=meta_id)
     )
     return message_id
+
+
+def in_the_window(chat: RowMapping, moment: datetime) -> bool:
+    """Say whether the customer wrote within WhatsApp's 24-hour window."""
+    wrote = chat["customer_wrote_at"]
+    return wrote is not None and datetime.fromisoformat(wrote) > moment - WINDOW
+
+
+def send_update(db: Connection, chat: RowMapping, text: str, template: Template) -> int:
+    """Send the customer an update: the text inside the 24-hour window, or else the
+    approved template, recorded as its wording reads with its parameters."""
+    if in_the_window(chat, datetime.now(UTC)):
+        return send(db, chat, Outgoing(MessageKind.REPLY, text))
+    worded = whatsapp.template_text(template.name, template.parameters)
+    return send(db, chat, Outgoing(MessageKind.TEMPLATE, worded, template=template))

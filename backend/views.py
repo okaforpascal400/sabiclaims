@@ -28,6 +28,7 @@ def to_summary(row: RowMapping) -> ClaimSummary:
             "payout": row["payout"],
             "resuming": resuming,
             "source": row["source"],
+            "resubmitted_by_customer": row["resubmitted_by_customer"],
         }
     )
 
@@ -57,5 +58,6 @@ def to_claim(row: RowMapping, sent_back: list[SentBackDecision]) -> Claim:
             "chat_id": row["chat_id"],
             "intake_notes": row["intake_notes"],
             "flagged_documents": row["flagged_documents"],
+            "resubmitted_by_customer": row["resubmitted_by_customer"],
         }
     )
