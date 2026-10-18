@@ -1,6 +1,13 @@
 import pytest
 
-from backend.models import ClaimGrade, DecisionKind, Letter, ScoredClaim, Status
+from backend.models import (
+    ClaimGrade,
+    ClaimSource,
+    DecisionKind,
+    Letter,
+    ScoredClaim,
+    Status,
+)
 from backend.scoring import Answer, answer_of, is_right, measures, mistake_cost
 
 APPROVE, DECLINE, REFER = DecisionKind.APPROVE, DecisionKind.DECLINE, DecisionKind.REFER
@@ -57,6 +64,7 @@ def scored(agent, handler, seconds, grade=None):
         decision=decision,
         payout=payout,
         resuming=False,
+        source=ClaimSource.QUEUE,
         started_at=None,
         seconds=seconds,
         model_cost=0.01,

@@ -1,7 +1,7 @@
 """The FastAPI dependencies the backend's routers share: the database, the gates on
-who may call each route (the agent with its key, a signed-in handler, or either),
-the handler signed in and their own sign-in, and the senior handler an action
-needs."""
+who may call each route (the agent with its key, a signed-in handler, either, or
+the intake side with its own key), the handler signed in and their own sign-in, and
+the senior handler an action needs."""
 
 from collections.abc import Callable, Generator
 from typing import Annotated
@@ -23,7 +23,9 @@ NEEDS_A_SIGN_IN_OR_THE_KEY = "Sign in, or send the agent's API key"
 THE_AGENTS_REQUEST = (
     "A request with the agent's API key is the agent's, not a handler's"
 )
+NEEDS_THE_INTAKE_KEY = "This needs the intake side's key"
 API_KEY_HEADER = "X-API-Key"
+INTAKE_KEY_HEADER = "X-Intake-Key"
 # The challenges a 401 carries, for a missing or bad sign-in or key.
 BEARER_CHALLENGE = {"WWW-Authenticate": "Bearer"}
 API_KEY_CHALLENGE = {"WWW-Authenticate": "APIKey"}
@@ -45,6 +47,9 @@ Database = Annotated[Connection, Depends(database, scope="function")]
 # Read the agent's key from its header, and a handler's access token from the
 # Authorization header; a request without them is left to the gates below.
 agent_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False)
+intake_key_header = APIKeyHeader(
+    name=INTAKE_KEY_HEADER, scheme_name="IntakeKeyHeader", auto_error=False
+)
 optional_bearer = HTTPBearer(auto_error=False)
 # Reads the access token, and refuses a request without one with a 401.
 bearer = HTTPBearer()
@@ -100,6 +105,15 @@ def the_agent(key: AgentKeyHeader) -> None:
         raise HTTPException(401, NEEDS_THE_KEY, headers=API_KEY_CHALLENGE)
 
 
+def the_intake_side(
+    key: Annotated[str | None, Depends(intake_key_header)],
+) -> None:
+    """Let through a request with the intake side's key, and refuse any other with a
+    401, whatever else it carries."""
+    if not api_key.is_the_intake_key(key):
+        raise HTTPException(401, NEEDS_THE_INTAKE_KEY, headers=API_KEY_CHALLENGE)
+
+
 def handler_or_agent(
     key: AgentKeyHeader,
     credentials: Annotated[
@@ -118,9 +132,11 @@ def handler_or_agent(
 
 # The gates of the routes that don't take the handler as a parameter, for a
 # route's dependencies: one only the agent's side calls, one both the dashboard
-# and the agent call, and one only the dashboard calls. A route that needs the
-# handler takes SignedIn, or senior(action), as a parameter instead.
+# and the agent call, one only the dashboard calls, and one only the intake side
+# calls. A route that needs the handler takes SignedIn, or senior(action), as a
+# parameter instead.
 AgentKey = Depends(the_agent)
+IntakeKey = Depends(the_intake_side)
 HandlerOrAgent = Depends(handler_or_agent)
 SignedInHandler = Depends(signed_in_handler)
 SignedIn = Annotated[Handler, Depends(signed_in_handler)]

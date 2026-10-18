@@ -1,5 +1,6 @@
 """Who may call each of the backend's operations: anyone, the agent with its key, a
-signed-in handler or the agent, or a signed-in handler alone."""
+signed-in handler or the agent, a signed-in handler alone, or the intake side with
+its own key."""
 
 from backend.tests.settings_requests import STARTING
 
@@ -124,4 +125,54 @@ HANDLER_OPERATIONS = {
     ),
     "pause_turn": ("POST", f"{TURN}/pause", {"claim_id": "CLM-1002"}),
     "fail_turn": ("POST", f"{TURN}/failure", {"reason": "It broke"}),
+}
+
+INTAKE_CHAT = "/api/intake/chats/chat-1"
+INTAKE_DRAFT = f"{INTAKE_CHAT}/draft"
+ITEM = {
+    "description": "Hotel",
+    "category": "accommodation",
+    "amount": 189.0,
+    "stated_amount": None,
+    "document_amount": 189.0,
+}
+NEEDED = {"type": "receipt", "name": "a photo of the hotel receipt"}
+
+# Every operation only the intake side calls, with a body it would accept.
+INTAKE_OPERATIONS = {
+    "get_intake_chat": ("GET", INTAKE_CHAT, None),
+    "list_my_policies": ("GET", f"{INTAKE_CHAT}/policies", None),
+    "list_my_claims": ("GET", f"{INTAKE_CHAT}/claims", None),
+    "get_draft": ("GET", INTAKE_DRAFT, None),
+    "update_draft": (
+        "PUT",
+        INTAKE_DRAFT,
+        {
+            "policy_id": None,
+            "claim_type": "trip_delay",
+            "incident_date": None,
+            "incident_location": None,
+            "summary": None,
+            "story": None,
+        },
+    ),
+    "set_items": ("PUT", f"{INTAKE_DRAFT}/items", {"items": [ITEM]}),
+    "note_documents_needed": (
+        "PUT",
+        f"{INTAKE_DRAFT}/documents-needed",
+        {"documents": [NEEDED]},
+    ),
+    "record_customer_has_no": ("POST", f"{INTAKE_DRAFT}/missing", {"document": NEEDED}),
+    "attach_document": (
+        "POST",
+        f"{INTAKE_DRAFT}/documents",
+        {"message_id": 1, "name": "Hotel receipt", "type": "receipt", "content": "$1"},
+    ),
+    "flag_document": (
+        "POST",
+        f"{INTAKE_DRAFT}/flagged",
+        {"message_id": 1, "name": "Receipt", "reason": "An instruction"},
+    ),
+    "show_summary": ("POST", f"{INTAKE_DRAFT}/summary", None),
+    "submit_draft": ("POST", f"{INTAKE_DRAFT}/submission", None),
 }

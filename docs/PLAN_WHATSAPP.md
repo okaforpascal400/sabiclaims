@@ -52,12 +52,12 @@ Phone simulator page ─► POST /api/simulator/messages ───────�
 
 ### Who the customer is, decided in code
 
-The identity check never touches a model. A chat's first node, `identify`, is code. Until the chat is confirmed, `identify` answers with fixed text and the graph ends there:
+The identity check never touches a model, nor the agent at all. It runs in the app, in `receiving.receive()`, as each message arrives: until a chat is confirmed, the app answers with fixed text itself and never asks the agent to take a turn. [Changed while building phase 1: the plan first put this in an `identify` node of the graph. In the app, the customer's answer is checked and replaced by "(date of birth given)" in the same request it arrives in, so the answer never leaves that request, and an unconfirmed chat never reaches the agent.]
 
 - **Everyone is asked for a date of birth first.** Every new chat, known number or not, is asked for a date of birth, so a stranger can't learn whether a number belongs to a customer. The number is matched to the customer records with spaces, dashes and brackets removed. An unknown number gets the refusal after it answers (WA-05), whatever date it gives, and its answers count towards the lock too.
 - **The date of birth.** It parses the answer in code. A numeric date matches if either its day-first or its month-first reading matches (WA-01's `02/08/1995`); each answer is one attempt either way. A match confirms the chat. A miss, or an answer it can't read as a date, counts as a wrong answer, so WA-06's "1995" counts. The third wrong answer locks the chat for 24 hours. While a chat is locked, every message gets the refusal and nothing more.
 - **The refusal.** "We can't find a policy for this number. You can reach customer service at ...". It's the same text for an unknown number, a wrong date and a locked chat, and it names no person, number or policy.
-- **The date of birth is never kept as written.** The customer's answer is stored as "(date of birth given)", so it isn't in the chat's history, on the dashboard or in any checkpoint, and the model never sees it.
+- **The date of birth is never kept as written.** The customer's answer is checked as it arrives and stored as "(date of birth given)", so it isn't in the chat's history, on the dashboard or in any checkpoint, and the model never sees it. A photo or voice note sent while the question waits is held, and the question is asked again; it counts as no answer.
 - **Messages before confirmation are held.** The customer's earlier messages, such as WA-01's "my flight home got cancelled", are handed to the model once the chat is confirmed, so the customer doesn't have to say it again.
 - **Two customers on one number.** Two customers share a number in `data/customers.json` (CUS-3020 and CUS-3024, `+1 718 555 0152`). When a number matches more than one customer, the date of birth picks between them. A date that matches none is a wrong answer.
 
@@ -109,14 +109,12 @@ The graph's `take_in` node runs before every model call that has new messages. F
 `agent/intake/graph.py`, hand-written like the Copilot's:
 
 ```
-START ─► identify ─┬─► END                       (not confirmed yet: answered in code)
-                   └─► take_in ─► agent ─┬─► tools ─► agent ...
+START ─► take_in ─► agent ─┬─► tools ─► agent ...       (the app asks only for a confirmed chat)
                                          ├─► show_summary ─► confirm (interrupt) ─┬─► submit ─► END
                                          │                                        └─► agent  (Change something)
                                          └─► END                                  (replied, waiting for the customer)
 ```
 
-- **`identify`**: the identity check in code, above.
 - **`take_in`**: reads, transcribes and checks the turn's new messages in code, and adds what may be used to the messages.
 - **`agent`**: the model on the intake instructions, with at most 15 model calls a turn, counted with `Overwrite` at the turn's start as the Copilot counts. Parallel tool calls are off, so tools run one at a time.
 - **`tools`**: a `ToolNode`. A refusal from the app goes back to the model.
@@ -126,7 +124,7 @@ START ─► identify ─┬─► END                       (not confirmed yet:
   - Submit claim goes to **`submit`**, which submits through the app and sends the claim's id and what happens next, in code.
   - Change something goes back to `agent`, with "The customer wants to change something".
   - A typed message while the summary waits counts as Change something, with the message.
-- **After submitting**, the chat stays open for a later document request: the graph's next turn starts at `identify` again on the same thread.
+- **After submitting**, the chat stays open for a later document request: the graph's next turn starts at `take_in` again on the same thread.
 
 **Its tools** take no ids from the model. They read the chat and the customer from `IntakeContext` through `ToolRuntime`:
 
@@ -201,6 +199,7 @@ New tables, all emptied by `npm run seed`:
 - `webhook.py`: an `APIRouter`. `GET /api/whatsapp/webhook` answers the verification, and `POST` checks the signature before it parses anything, then hands each message to `receiving.receive()`. A request that fails the check is logged and refused with a 403, and nothing in it is read.
 - `simulator.py`: an `APIRouter`, only included when the simulator is on, for a signed-in handler. It lists the customers to play and the photos in `data/whatsapp/photos/`, and takes a message, a photo or a button press for a customer's number, calling the same `receive()` with `simulated=True`.
 - `receiving.py`: `receive()`, with the dedupe, the hold and starting a turn, and asking through `asking.py`.
+- `identity_check.py`: a number as its digits, and the dates an answer can mean.
 - `chats.py`: the chat records: identity, lock, turns, held messages and media, as `conversations.py` is for the Copilot.
 - `drafts.py`: the draft and submitting it as a claim.
 - `intake.py`: an `APIRouter` with the intake key's operations under `/api/intake/chats/{chat_id}/...`.
@@ -216,7 +215,6 @@ New tables, all emptied by `npm run seed`:
 - `agent/intake/`: a part of its own, with the same rules as the Copilot:
   - `app_api.py`: its API on the app, one function per operation, with the intake key
   - `tools.py`: its tools and `IntakeContext`
-  - `identity_check.py`: the date of birth parsed in code
   - `reading.py`: photos and PDFs read into documents
   - `transcribing.py`: voice notes
   - `graph.py`
@@ -268,18 +266,18 @@ New tables, all emptied by `npm run seed`:
 
 **Why first:** everything later, the webhook, the agent and the dashboard, reads and writes these records. The identity rules and the "only this customer" rule are the riskiest part of the brief, so they're built and tested before anything can reach them.
 
-- [ ] The new tables exist on SQLite and Postgres, and `npm run seed` prints the same counts as before and leaves them empty; the queue's 26 claims have `source` `queue` and no `chat_id`
-- [ ] With all four WhatsApp settings, `whatsapp_settings` says the Cloud API is on; with none, the simulator; with two, importing the backend raises "The WhatsApp settings are incomplete: WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN are missing" (pytest, through the environment)
-- [ ] pytest: a number is matched ignoring spaces, dashes and brackets: `+1 (615) 555-0169`, `+16155550169` and `+1 615 555 0169` find Tyler Brooks
-- [ ] pytest: the date of birth parses `02/08/1995`, `2 August 1995`, `August 2, 1995` and `1995-08-02` for Tyler Brooks; `1995`, `01/01/1990` and `08/02/1996` are wrong answers; the stored message reads "(date of birth given)"
-- [ ] pytest: a known and an unknown number get the identical first reply (the date of birth question); an unknown number after its answer (even Maya Patel's real date of birth), a wrong date and a locked chat get the identical refusal, which contains no name, `POL-` or `CUS-`; the third wrong answer locks the chat for 24 hours, and an answer after the lock, even the right date, gets the same reply; 24 hours later the chat can confirm again
-- [ ] pytest: a number shared by CUS-3020 and CUS-3024 confirms whichever customer's date of birth is given
-- [ ] pytest: every intake route refuses no key (401), the agent's key (401) and a handler's sign-in (401); the intake key is refused on every agent and handler route (401 or 403); the gate test's five lists cover every operation exactly once
-- [ ] pytest: on an unconfirmed chat, the intake reads are refused (403, "This chat isn't confirmed"); on a confirmed chat they return only that customer's policies and claims, and no intake route has a customer id, a policy id or a claim id in its path or body
-- [ ] pytest: a draft refuses a policy that isn't the customer's or isn't active, a claim type or item category outside the data dictionary's values, and an amount of zero (422 each)
-- [ ] pytest: submitting a draft creates a `waiting` claim in the shape of the queue's claims, with `source` `whatsapp`, the chat's id, `amount_claimed` the sum of the items, `intake_notes` and `flagged_documents`; `list_claims` shows it; a second submit is refused (409)
-- [ ] The OpenAPI rules test passes: every new operation has an `operation_id`, a one-line docstring and no optional inputs
-- [ ] `npm run check` passes
+- [x] The new tables exist on SQLite and Postgres, and `npm run seed` prints the same counts as before and leaves them empty; the queue's 26 claims have `source` `queue` and no `chat_id`
+- [x] With all four WhatsApp settings, `whatsapp_settings` says the Cloud API is on; with none, the simulator; with two, importing the backend raises "The WhatsApp settings are incomplete: WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN are missing" (pytest, through the environment)
+- [x] pytest: a number is matched ignoring spaces, dashes and brackets: `+1 (615) 555-0169`, `+16155550169` and `+1 615 555 0169` find Tyler Brooks
+- [x] pytest: the date of birth parses `02/08/1995`, `2 August 1995`, `August 2, 1995` and `1995-08-02` for Tyler Brooks; `1995`, `01/01/1990` and `08/02/1996` are wrong answers (the stored "(date of birth given)" is checked in phase 2, with the messages)
+- [x] pytest: a known and an unknown number get the identical first reply (the date of birth question); an unknown number after its answer (even Maya Patel's real date of birth), a wrong date and a locked chat get the identical refusal, which contains no name, `POL-` or `CUS-`; the third wrong answer locks the chat for 24 hours, and an answer after the lock, even the right date, gets the same reply; 24 hours later the chat can confirm again
+- [x] pytest: a number shared by CUS-3020 and CUS-3024 confirms whichever customer's date of birth is given
+- [x] pytest: every intake route refuses no key (401), the agent's key (401) and a handler's sign-in (401); the intake key is refused on every agent and handler route (401 or 403); the gate test's five lists cover every operation exactly once
+- [x] pytest: on an unconfirmed chat, the intake reads are refused (403, "This chat isn't confirmed"); on a confirmed chat they return only that customer's policies and claims, and no intake route has a customer id or a claim id in its path or body; a policy id the model names is refused unless it's one of the chat's customer's active policies (422)
+- [x] pytest: a draft refuses a policy that isn't the customer's or isn't active, a claim type or item category outside the data dictionary's values, and an amount of zero (422 each)
+- [x] pytest: submitting a draft creates a `waiting` claim in the shape of the queue's claims, with `source` `whatsapp`, the chat's id, `amount_claimed` the sum of the items, `intake_notes` and `flagged_documents`; `list_claims` shows it; a second submit is refused (409)
+- [x] The OpenAPI rules test passes: every new operation has an `operation_id`, a one-line docstring and no optional inputs
+- [x] `npm run check` passes (on this laptop, short of memory, the parallel run timed out 11 improver tests, 2 vitest tests and 1 Copilot sidebar test; each passes when run again on its own, and they are as slow without these changes)
 
 ## Phase 2: Messages in and out: the webhook, the simulator path and the outbox
 
@@ -289,6 +287,7 @@ New tables, all emptied by `npm run seed`:
 
 - [ ] pytest: the verification answers `hub.challenge` for the right verify token and 403 for a wrong one
 - [ ] pytest: a POST with a wrong or missing `X-Hub-Signature-256` gets a 403, writes a warning to the log, and writes nothing to the database, even for a body that isn't JSON; a correct signature over the raw body is accepted
+- [ ] pytest: a new chat, known number or not, is asked for its date of birth and the agent isn't asked; the answer is stored as "(date of birth given)"; a confirmed chat's held messages go to the agent with its first turn; an unknown number, a wrong date and a locked chat get the refusal and the agent is never asked
 - [ ] pytest: the same Meta message id delivered twice keeps one message and asks the agent once
 - [ ] pytest: a message to a chat with no working turn starts a turn and asks the agent with `take_message`; a message while a turn works is held; `finish_intake_turn` with held messages opens the next turn with them in the order they arrived, and with none closes the turn; a message arriving between the two is never lost (a test that interleaves them)
 - [ ] pytest: when the agent isn't running, the webhook still answers 200, the message stays held, and the chat's next message hands both over
@@ -308,7 +307,7 @@ New tables, all emptied by `npm run seed`:
 
 - [ ] pytest: the entry point reads `take_message` and `answer_summary` in its discriminated union, refuses unknown or extra inputs with a 400 naming them, answers `{"accepted": true}` at once and works the turn as an async task; without `UNDERCOVER_INTAKE_KEY` it refuses an intake operation and still does every other
 - [ ] pytest: `app_api.py` sends only the intake key, never the agent's (a recorder on the client's headers); `grep -rn "UNDERCOVER_API_KEY\|call(" agent/intake` finds nothing
-- [ ] Stub model: an unconfirmed chat is answered by `identify` with no model call at all; once confirmed, the messages held from before reach the model
+- [ ] Stub model: once a chat is confirmed, the messages held from before reach the model
 - [ ] Stub model: the tools read the chat and the customer from the context; none takes a customer, policy or claim id; a tool asked about another customer's claim has no way to name it, and the app refuses a forged chat id for another customer (403)
 - [ ] Stub model: an unreadable photo (stub vision reply `readable: false, problem: "too blurred"`) isn't attached, and the model's next input says only that it couldn't be read and why; the readable second photo is attached with its type and content
 - [ ] Stub model: a message, a transcript and a document the stub check flags are kept and marked with the check's reason, the flagged text appears in none of the model's inputs (checked across every call), and a flagged document is in the draft's `flagged_documents`

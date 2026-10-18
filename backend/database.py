@@ -21,6 +21,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     MetaData,
     Table,
     Text,
@@ -37,6 +38,7 @@ from sqlalchemy.schema import CreateSchema
 from backend import context_files
 from backend.free_models import model_or_free, models_or_free
 from backend.models import (
+    ClaimSource,
     EvaluationSet,
     ModelAllowed,
     SettingsValues,
@@ -150,6 +152,12 @@ claims = Table(
     Column("copy_of", Text),
     # When the agent last said a resume was working on the claim.
     Column("resume_heard_at", Text),
+    # Where the claim came from, the WhatsApp chat it came from, if any, what the
+    # intake agent noted, and the documents the check flagged and kept out.
+    Column("source", Text, nullable=False),
+    Column("chat_id", Text, ForeignKey("chats.chat_id")),
+    Column("intake_notes", JSON, nullable=False),
+    Column("flagged_documents", JSON, nullable=False),
 )
 held_out_claims = Table(
     "held_out_claims",
@@ -462,6 +470,118 @@ copilot_steps = Table(
 )
 
 
+# Claims on WhatsApp. Each number that messages us has a chat, the customer's once
+# their date of birth confirms it, with how many turns it has, which a new turn
+# moves on with a conditional update, so the intake agent works one turn at a time.
+chats = Table(
+    "chats",
+    metadata,
+    Column("chat_id", Text, primary_key=True),
+    # The number as WhatsApp gives it: its digits alone.
+    Column("phone", Text, nullable=False),
+    Column("customer_id", Text, ForeignKey("customers.customer_id")),
+    Column("asked_for_birth_date", Boolean, nullable=False),
+    Column("wrong_answers", Integer, nullable=False),
+    Column("locked_until", Text),
+    # A chat in the phone simulator, which sends nothing to Meta.
+    Column("simulated", Boolean, nullable=False),
+    # The intake evaluation a chat belongs to, whose claims stay out of the queue.
+    Column("evaluation_id", Text),
+    Column("turns", Integer, nullable=False),
+    Column("customer_wrote_at", Text),
+    Column("created_at", Text, nullable=False),
+)
+# Each message in a chat, either way: the customer's, held until a turn takes it,
+# with what was read from it and what the check found, and each one we sent.
+chat_messages = Table(
+    "chat_messages",
+    metadata,
+    Column("message_id", Integer, primary_key=True),
+    Column("chat_id", Text, ForeignKey("chats.chat_id"), nullable=False, index=True),
+    Column("direction", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    # Meta's id for the message, which a repeat delivery shares.
+    Column("meta_id", Text, unique=True),
+    Column("text", Text),
+    Column("transcript", Text),
+    Column("document", JSON),
+    Column("screening", JSON),
+    Column("template", Text),
+    Column("held", Boolean, nullable=False),
+    Column("turn_id", Text, ForeignKey("intake_turns.turn_id")),
+    Column("created_at", Text, nullable=False),
+)
+# The photo, PDF or voice note of a message: Meta's id for it until it is
+# downloaded, then its bytes.
+chat_media = Table(
+    "chat_media",
+    metadata,
+    Column(
+        "message_id",
+        Integer,
+        ForeignKey("chat_messages.message_id"),
+        primary_key=True,
+    ),
+    Column("meta_media_id", Text),
+    Column("mime_type", Text, nullable=False),
+    Column("filename", Text),
+    Column("size", Integer),
+    Column("content", LargeBinary),
+)
+# The claim a chat is building, one open at a time, then submitted or closed.
+drafts = Table(
+    "drafts",
+    metadata,
+    Column("draft_id", Text, primary_key=True),
+    Column("chat_id", Text, ForeignKey("chats.chat_id"), nullable=False, index=True),
+    Column("customer_id", Text, ForeignKey("customers.customer_id"), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("policy_id", Text),
+    Column("claim_type", Text),
+    Column("incident_date", Text),
+    Column("incident_location", Text),
+    Column("summary", Text),
+    Column("story", Text),
+    Column("items", JSON, nullable=False),
+    Column("documents", JSON, nullable=False),
+    Column("documents_needed", JSON, nullable=False),
+    Column("documents_asked_for", JSON, nullable=False),
+    Column("customer_has_no", JSON, nullable=False),
+    Column("flagged_documents", JSON, nullable=False),
+    Column("claim_id", Text),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+# Each turn the intake agent works in a chat, with how it ended.
+intake_turns = Table(
+    "intake_turns",
+    metadata,
+    Column("turn_id", Text, primary_key=True),
+    Column("chat_id", Text, ForeignKey("chats.chat_id"), nullable=False),
+    Column("number", Integer, nullable=False),
+    Column("operation", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
+    Column("failure", Text),
+    UniqueConstraint("chat_id", "number"),
+)
+# The tokens and cost of each of the intake side's model calls: the conversation,
+# reading photos, transcribing voice notes and the check.
+intake_model_calls = Table(
+    "intake_model_calls",
+    metadata,
+    Column("intake_model_call_id", Integer, primary_key=True),
+    Column("chat_id", Text, ForeignKey("chats.chat_id"), nullable=False),
+    Column("purpose", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+
+
 class LabeledSet(NamedTuple):
     """A set of claims our handlers have decided: the table its claims are kept in,
     and the file in data/evals/ with the handlers' decisions, which only seeding
@@ -488,6 +608,10 @@ claim_view = (
         claims.c.evaluation_id,
         claims.c.copy_of,
         claims.c.resume_heard_at,
+        claims.c.source,
+        claims.c.chat_id,
+        claims.c.intake_notes,
+        claims.c.flagged_documents,
         customers.c.name.label("customer_name"),
         decisions.c.decision,
         decisions.c.payout,
@@ -612,6 +736,9 @@ def waiting_claim(record: dict[str, Any], **columns: Any) -> dict[str, Any]:
         "status": Status.WAITING,
         "thread_id": None,
         "attempts": 0,
+        "source": ClaimSource.QUEUE,
+        "intake_notes": [],
+        "flagged_documents": [],
     } | columns
 
 

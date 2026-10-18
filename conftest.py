@@ -15,13 +15,14 @@ from agent.copilot.memory import MEMORY_ID as COPILOT_MEMORY_ID
 from agent.direct import CONTEXT_URL
 from agent.gateway import GATEWAY_URL
 from agent.memory import MEMORY_ID
-from backend import agent_service, auth, copilot_service, judge
+from backend import agent_service, auth, copilot_service, judge, whatsapp_settings
 from backend.dashboard import DashboardFiles
 from backend.dashboard import mount as dashboard_mount
 from backend.database import engine, seed
 from backend.dependencies import API_KEY_HEADER
 from backend.main import app
 from backend.tests.dashboard_build import stand_in_build
+from backend.tests.intake_requests import TEST_INTAKE_KEY
 from backend.tests.judging import JUDGE_URL, answer
 from backend.tests.sign_in import PUBLIC_KEYS, SUPABASE_URL
 
@@ -87,6 +88,16 @@ def agent_key(monkeypatch):
     """Give the backend and the agent the same API key in every test."""
     monkeypatch.setenv("UNDERCOVER_API_KEY", TEST_KEY)
     return TEST_KEY
+
+
+@pytest.fixture(autouse=True)
+def intake_key(monkeypatch):
+    """Give the backend and the intake side the same key in every test, and no
+    WhatsApp settings, so the phone simulator is on."""
+    monkeypatch.setenv("UNDERCOVER_INTAKE_KEY", TEST_INTAKE_KEY)
+    for name in whatsapp_settings.SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+    return TEST_INTAKE_KEY
 
 
 @pytest.fixture(autouse=True)

@@ -19,6 +19,7 @@ from backend.tests.dashboard_reads import read
 from backend.tests.gates import (
     AGENT_OPERATIONS,
     HANDLER_OPERATIONS,
+    INTAKE_OPERATIONS,
     OPEN,
     SHARED_READS,
 )
@@ -35,12 +36,14 @@ SECURITY = {
     "the agent's key": [{"APIKeyHeader": []}],
     "the key or a sign-in": [{"APIKeyHeader": []}, {"HTTPBearer": []}],
     "a sign-in": [{"HTTPBearer": []}],
+    "the intake key": [{"IntakeKeyHeader": []}],
 }
 GATES = {
     "anyone": OPEN,
     "the agent's key": AGENT_OPERATIONS,
     "the key or a sign-in": set(SHARED_READS),
     "a sign-in": set(HANDLER_OPERATIONS),
+    "the intake key": set(INTAKE_OPERATIONS),
 }
 
 

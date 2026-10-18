@@ -23,6 +23,7 @@ def test_list_claims(client):
         "decision": None,
         "payout": None,
         "resuming": False,
+        "source": "queue",
     }
 
 
@@ -35,6 +36,8 @@ def test_get_claim(client):
     assert claim["status"] == "waiting"
     assert claim["decision"] is None
     assert claim["payment"] is None
+    assert (claim["source"], claim["chat_id"]) == ("queue", None)
+    assert (claim["intake_notes"], claim["flagged_documents"]) == ([], [])
 
 
 def test_get_policy(client):

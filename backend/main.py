@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from mangum import Mangum
 from sqlalchemy import Connection, RowMapping, delete, insert, select, update
 
-from backend import agent_api, agent_service, dashboard
+from backend import agent_api, agent_service, dashboard, whatsapp_settings
 from backend.calculation import (
     attempts_calculation,
     clear_calculation,
@@ -45,6 +45,7 @@ from backend.dependencies import (
 )
 from backend.documents import manual_version
 from backend.improvement import router as improvement
+from backend.intake import router as intake
 from backend.lookups import (
     A_COPY,
     CLAIM_NOT_FOUND,
@@ -100,6 +101,10 @@ NOT_SENT_BACK = "Claim {claim_id} isn't sent back"
 
 log = logging.getLogger(__name__)
 
+# The app refuses to start with only some of the WhatsApp settings, saying which
+# are missing, on the laptop and on Lambda alike.
+whatsapp_settings.cloud_api()
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -115,6 +120,7 @@ app.include_router(configuration)
 app.include_router(improvement)
 app.include_router(copilot)
 app.include_router(customers_router)
+app.include_router(intake)
 
 SignsOffOverTheLimit = Annotated[Handler, Depends(senior("sign this off"))]
 SendsBack = Annotated[Handler, Depends(senior("send this back"))]

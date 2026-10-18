@@ -1,5 +1,6 @@
 """The shapes of the backend's requests and responses."""
 
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -9,6 +10,13 @@ from pydantic import (
     Field,
     StringConstraints,
 )
+
+
+class ClaimSource(StrEnum):
+    """Where a claim came from: typed into the queue, or made on WhatsApp."""
+
+    QUEUE = "queue"
+    WHATSAPP = "whatsapp"
 
 
 class Status(StrEnum):
@@ -160,6 +168,14 @@ class Document(BaseModel):
     content: str
 
 
+class FlaggedDocument(BaseModel):
+    """A document the check for hidden instructions flagged, kept out of the claim,
+    with the check's reason and never its content."""
+
+    name: str
+    reason: str
+
+
 class CalculationStep(BaseModel):
     step: str
     amount: float
@@ -215,6 +231,7 @@ class ClaimSummary(BaseModel):
     decision: DecisionKind | None
     payout: float | None
     resuming: bool = Field(description="A resume is working on the claim")
+    source: ClaimSource
 
 
 class Claim(BaseModel):
@@ -240,6 +257,15 @@ class Claim(BaseModel):
     payment: Payment | None
     sent_back_decisions: list[SentBackDecision] = Field(
         description="The decisions handlers sent back, oldest first"
+    )
+    source: ClaimSource
+    chat_id: str | None = Field(description="The WhatsApp chat it came from, if any")
+    intake_notes: list[str] = Field(
+        description="What the intake agent noted, such as a stated amount that "
+        "differs from its document"
+    )
+    flagged_documents: list[FlaggedDocument] = Field(
+        description="Documents the check flagged and kept out of the claim"
     )
 
 
@@ -1085,3 +1111,194 @@ class RunStarted(Accepted):
 
     run_id: str
     number: int
+
+
+# Claims on WhatsApp: the chats, their drafts, and what the intake side reads and
+# writes.
+
+# The kinds of document a photo or a PDF is read into.
+DocumentType = Literal[
+    "carrier_report",
+    "invoice",
+    "letter",
+    "medical_record",
+    "other",
+    "police_report",
+    "receipt",
+    "repair_report",
+]
+# The data dictionary's categories of an item claimed.
+ItemCategory = Literal[
+    "accessories",
+    "accommodation",
+    "cash",
+    "clothing",
+    "document_fees",
+    "electronics",
+    "fee",
+    "jewelry",
+    "luggage",
+    "meals",
+    "medical",
+    "other",
+    "personal_item",
+    "rebooking",
+    "toiletries",
+    "transport",
+    "trip_cost",
+]
+Amount = Annotated[float, Field(gt=0), AfterValidator(to_the_cent)]
+
+
+class ChatStatus(StrEnum):
+    """Where a chat stands, worked out from its records."""
+
+    CONFIRMING = "confirming"
+    COLLECTING = "collecting"
+    WAITING_TO_SUBMIT = "waiting_to_submit"
+    SUBMITTED = "submitted"
+    CLOSED = "closed"
+
+
+class DraftStatus(StrEnum):
+    OPEN = "open"
+    SUMMARY_SHOWN = "summary_shown"
+    SUBMITTED = "submitted"
+    CLOSED = "closed"
+
+
+class DraftItem(BaseModel):
+    """An item or expense, with the amount the customer settles on kept apart from
+    what they first said and what a document shows."""
+
+    description: str = Field(min_length=1)
+    category: ItemCategory
+    amount: Amount = Field(description="The amount claimed, in US dollars")
+    stated_amount: Amount | None = Field(
+        description="What the customer said it cost, or null"
+    )
+    document_amount: Amount | None = Field(
+        description="What a document shows it cost, or null"
+    )
+
+
+class DocumentNeeded(BaseModel):
+    type: DocumentType
+    name: str = Field(
+        min_length=1,
+        description="In plain words, such as a photo of the airline's cancellation "
+        "notice",
+    )
+
+
+class AttachedDocument(BaseModel):
+    """A document read from one of the customer's photos, attached to the draft."""
+
+    message_id: int
+    name: str
+    type: DocumentType
+    content: str
+
+
+class DraftFlag(BaseModel):
+    """A document the check flagged, kept out of the draft."""
+
+    message_id: int
+    name: str
+    reason: str
+
+
+class Draft(BaseModel):
+    """The claim a chat is building, as our records hold it."""
+
+    draft_id: str
+    status: DraftStatus
+    policy_id: str | None
+    claim_type: Benefit | None
+    incident_date: str | None
+    incident_location: str | None
+    summary: str | None
+    story: str | None
+    items: list[DraftItem]
+    documents: list[AttachedDocument]
+    documents_needed: list[DocumentNeeded]
+    documents_asked_for: list[DocumentType]
+    customer_has_no: list[DocumentNeeded]
+    flagged_documents: list[DraftFlag]
+    claim_id: str | None
+    updated_at: str
+
+
+class DraftChange(BaseModel):
+    """What the intake agent has learned of the claim; null leaves a field as it
+    is."""
+
+    policy_id: str | None = Field(description="One of the customer's active policies")
+    claim_type: Benefit | None
+    incident_date: date | None
+    incident_location: str | None = Field(description="Such as Cusco, Peru")
+    summary: str | None = Field(description="One line on what happened")
+    story: str | None = Field(description="What happened, in the customer's words")
+
+
+class ItemsRequest(BaseModel):
+    items: list[DraftItem] = Field(description="Every item claimed so far")
+
+
+class DocumentsNeededRequest(BaseModel):
+    documents: list[DocumentNeeded] = Field(
+        description="The documents the claims manual asks for, still to come"
+    )
+
+
+class MissingDocumentRequest(BaseModel):
+    document: DocumentNeeded = Field(description="A document the customer hasn't got")
+
+
+class AttachRequest(BaseModel):
+    message_id: int = Field(description="The customer's message with the photo")
+    name: str = Field(min_length=1)
+    type: DocumentType
+    content: str = Field(min_length=1)
+
+
+class FlagRequest(BaseModel):
+    message_id: int = Field(description="The customer's message with the photo")
+    name: str = Field(min_length=1)
+    reason: str = Field(min_length=1, description="What the check found")
+
+
+class IntakeChat(BaseModel):
+    """A confirmed chat, as the intake side reads it."""
+
+    chat_id: str
+    status: ChatStatus
+    customer_name: str
+
+
+class MyPolicy(BaseModel):
+    """One of the chat's customer's active policies."""
+
+    policy_id: str
+    plan: str
+    destination: str
+    departs_on: str
+    returns_on: str
+    travelers: list[str]
+
+
+class MyClaim(BaseModel):
+    """One of the chat's customer's claims in our queue, without its decision's
+    reasons."""
+
+    claim_id: str
+    claim_type: str
+    summary: str
+    submitted_on: str
+    status: Status
+
+
+class Summary(BaseModel):
+    """The summary of a draft, written in code from our records."""
+
+    text: str
