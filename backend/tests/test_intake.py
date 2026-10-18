@@ -189,7 +189,7 @@ def test_documents_needed_are_kept_as_asked_for(client):
         client, "POST", draft_path(chat_id, "/missing"), {"document": missing}
     ).json()
     assert draft["documents_asked_for"] == ["carrier_report", "receipt"]
-    assert draft["documents_needed"] == []
+    assert draft["documents_needed"] == [receipt]
     assert draft["customer_has_no"] == [missing]
 
 
@@ -308,3 +308,22 @@ def test_the_summary_is_written_from_the_draft(client):
 def test_seeding_leaves_the_whatsapp_records_empty():
     for table in (chats, chat_messages, chat_media, drafts, intake_turns):
         assert count(table) == 0
+
+
+def test_a_document_the_customer_hasnt_got_leaves_the_others_of_its_type(client):
+    chat_id = confirmed()
+    hotel = {"type": "receipt", "name": "a photo of the hotel receipt"}
+    taxi = {"type": "receipt", "name": "the taxi receipts"}
+    notice = {"type": "carrier_report", "name": "the cancellation notice"}
+    needed = {"documents": [hotel, taxi, notice]}
+    intake(client, "PUT", draft_path(chat_id, "/documents-needed"), needed)
+    lost = {"document": {"type": "receipt", "name": "The taxi receipts"}}
+    draft = intake(client, "POST", draft_path(chat_id, "/missing"), lost).json()
+    assert draft["documents_needed"] == [hotel, notice]
+    dinner = {"document": {"type": "receipt", "name": "the dinner receipt"}}
+    draft = intake(client, "POST", draft_path(chat_id, "/missing"), dinner).json()
+    assert draft["documents_needed"] == [hotel, notice]
+    assert [d["name"] for d in draft["customer_has_no"]] == [
+        "The taxi receipts",
+        "the dinner receipt",
+    ]

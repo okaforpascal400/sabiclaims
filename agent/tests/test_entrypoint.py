@@ -169,7 +169,7 @@ def test_off_runtime_a_payload_it_cant_read_without_the_key_is_refused(serve):
 
 UNKNOWN = (
     "Unknown operation: it must be one of 'health', 'work_run', 'work_round', "
-    "'carry_round_on', 'resume_claim'"
+    "'carry_round_on', 'resume_claim', 'take_message', 'answer_summary'"
 )
 
 

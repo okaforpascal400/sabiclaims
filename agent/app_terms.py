@@ -1,6 +1,6 @@
-"""The app's words for its records, as the claim agent and the Copilot both read
-them: where a claim stands, the kinds of decision and run, where a run stands, and
-the labeled sets an evaluation works."""
+"""The app's words for its records, as the claim agent, the Copilot and the intake
+agent read them: where a claim stands, the kinds of decision and run, where a run
+stands, the labeled sets an evaluation works, and the kinds of document."""
 
 from enum import StrEnum
 from typing import Literal
@@ -16,6 +16,17 @@ RUNNING: RunStatus = "running"
 STOPPED: RunStatus = "stopped"
 EvaluationSet = Literal["evaluation", "held_out"]
 HELD_OUT: EvaluationSet = "held_out"
+# The data dictionary's kinds of document.
+DocumentType = Literal[
+    "carrier_report",
+    "invoice",
+    "letter",
+    "medical_record",
+    "other",
+    "police_report",
+    "receipt",
+    "repair_report",
+]
 
 
 class Status(StrEnum):

@@ -1459,3 +1459,37 @@ class SimulatedMedia(BaseModel):
 class SimulatedButton(BaseModel):
     number: str = Field(min_length=1, description="The number the customer writes from")
     button: SummaryButton
+
+
+# The intake agent's models, and what each of its model calls cost.
+
+
+class NamedModel(BaseModel):
+    model: str
+    reasoning_effort: str
+
+
+class IntakeModels(BaseModel):
+    """The models the intake side runs on: the conversation, the reader of photos
+    and PDFs, the transcriber of voice notes and the check for hidden
+    instructions."""
+
+    conversation: NamedModel
+    reader: NamedModel
+    transcriber: NamedModel
+    screener: NamedModel
+
+
+IntakePurpose = Literal["conversation", "reading", "transcribing", "screening"]
+
+
+class UsageRequest(BaseModel):
+    purpose: IntakePurpose
+    model: str = Field(min_length=1)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0, description="In US dollars")
+
+
+class UsageRecorded(BaseModel):
+    intake_model_call_id: int

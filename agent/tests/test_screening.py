@@ -5,13 +5,10 @@ import ast
 import json
 from pathlib import Path
 
-import httpx
 import pytest
 from langchain_core.exceptions import ModelTimeoutError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
-from pydantic import SecretStr
 
 from agent import harness
 from agent.screening import SCREEN_INSTRUCTIONS, Screening, screen
@@ -26,6 +23,7 @@ from agent.tests.stubs import (
     call,
     decide,
     flags,
+    on_openrouter,
     passes,
     record,
     screened,
@@ -62,27 +60,6 @@ def test_the_check_is_the_labs_word_for_word():
     assert list(lab) == list(Screening.model_fields) == ["reason", "instructions_found"]
     for name, description in lab.items():
         assert Screening.model_fields[name].description == description
-
-
-def on_openrouter(message):
-    """A ChatOpenAI as the agent builds it, whose calls OpenRouter answers with one
-    message and its usage, so its answers are read as the real model's are."""
-
-    def answer(request: httpx.Request) -> httpx.Response:
-        sent.append(json.loads(request.content))
-        choice = {"index": 0, "message": message, "finish_reason": "stop"}
-        usage = {"prompt_tokens": 900, "completion_tokens": 40, "cost": 0.0003}
-        body = {"id": "gen-1", "model": "openai/gpt-6-luna", "created": 0}
-        return httpx.Response(200, json=body | {"choices": [choice], "usage": usage})
-
-    sent: list[dict] = []
-    llm = ChatOpenAI(
-        model="openai/gpt-6-luna",
-        api_key=SecretStr("test-key"),
-        base_url="https://openrouter.test/api/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(answer)),
-    )
-    return llm, sent
 
 
 def in_a_tool_call(arguments):

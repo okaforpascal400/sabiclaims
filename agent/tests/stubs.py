@@ -2,18 +2,21 @@
 a claim agent on it."""
 
 import itertools
+import json
 import threading
 import time
 from collections.abc import Iterator
 from typing import Any, TypedDict, Unpack
 
+import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.base import BaseStore
-from pydantic import PrivateAttr
+from pydantic import PrivateAttr, SecretStr
 
 from agent import api, direct, harness
 from agent.routes import Route
@@ -81,6 +84,27 @@ class SwarmModel(StubModel):
         with self._lock:
             self.at_once -= 1
         return next(self.scripts[claim_id])
+
+
+def on_openrouter(message):
+    """A ChatOpenAI as the agent builds it, whose calls OpenRouter answers with one
+    message and its usage, so its answers are read as the real model's are."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        choice = {"index": 0, "message": message, "finish_reason": "stop"}
+        usage = {"prompt_tokens": 900, "completion_tokens": 40, "cost": 0.0003}
+        body = {"id": "gen-1", "model": "openai/gpt-6-luna", "created": 0}
+        return httpx.Response(200, json=body | {"choices": [choice], "usage": usage})
+
+    sent: list[dict] = []
+    llm = ChatOpenAI(
+        model="openai/gpt-6-luna",
+        api_key=SecretStr("test-key"),
+        base_url="https://openrouter.test/api/v1",
+        http_client=httpx.Client(transport=httpx.MockTransport(answer)),
+    )
+    return llm, sent
 
 
 CALL_IDS = itertools.count()

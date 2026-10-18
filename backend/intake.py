@@ -12,8 +12,18 @@ from sqlalchemy import Connection, RowMapping, select, update
 
 from backend import chat_turns, drafts, outbox, whatsapp
 from backend.chats import confirmed_chat
-from backend.database import chat_media, chat_messages, claims, customers, now, policies
+from backend.configuration import SCREENING_MODEL
+from backend.database import (
+    chat_media,
+    chat_messages,
+    claims,
+    customers,
+    intake_model_calls,
+    now,
+    policies,
+)
 from backend.dependencies import Database, IntakeKey
+from backend.free_models import media_model_or_free, model_or_free
 from backend.intake_summary import BUTTONS_TEXT, summary_of
 from backend.media import media_of
 from backend.models import (
@@ -26,6 +36,7 @@ from backend.models import (
     FlagRequest,
     IntakeChat,
     IntakeMessage,
+    IntakeModels,
     IntakeTurn,
     IntakeTurnStatus,
     ItemsRequest,
@@ -35,10 +46,13 @@ from backend.models import (
     MissingDocumentRequest,
     MyClaim,
     MyPolicy,
+    NamedModel,
     ReplyRequest,
     Summary,
     SummaryButton,
     TakenInRequest,
+    UsageRecorded,
+    UsageRequest,
 )
 from backend.outbox import Outgoing
 
@@ -50,6 +64,12 @@ TURN = CHAT + "/turns/{turn_id}"
 MESSAGE = CHAT + "/messages/{message_id}"
 MESSAGE_NOT_FOUND = "Message {message_id} isn't one of this chat's customer's"
 NOT_IN_A_WORKING_TURN = "Message {message_id} isn't in a turn that is working"
+# The intake side's models: the conversation and the reader of photos and PDFs,
+# which takes images; and the transcriber, since the conversation's model takes
+# no audio.
+CONVERSATION_MODEL = ("openai/gpt-6-luna", "low")
+READER_MODEL = ("openai/gpt-6-luna", "low")
+TRANSCRIBER_MODEL = ("google/gemini-3.5-flash-lite", "minimal")
 
 
 def the_chat(chat_id: str, db: Database) -> RowMapping:
@@ -285,3 +305,31 @@ def get_message_media(chat: Chat, message_id: int, db: Database) -> MessageMedia
         filename=media["filename"],
         content=base64.b64encode(media["content"]).decode(),
     )
+
+
+def named(model: str, reasoning_effort: str) -> NamedModel:
+    return NamedModel(model=model, reasoning_effort=reasoning_effort)
+
+
+@router.get(CHAT + "/models", operation_id="get_intake_models")
+def get_intake_models(chat: Chat) -> IntakeModels:
+    """Get the models the intake side runs on, each with its reasoning effort."""
+    return IntakeModels(
+        conversation=named(*model_or_free(*CONVERSATION_MODEL)),
+        reader=named(*media_model_or_free(*READER_MODEL)),
+        transcriber=named(*media_model_or_free(*TRANSCRIBER_MODEL)),
+        screener=named(*model_or_free(*SCREENING_MODEL)),
+    )
+
+
+@router.post(CHAT + "/model-usage", operation_id="record_intake_usage")
+def record_intake_usage(
+    request: UsageRequest, chat: Chat, db: Database
+) -> UsageRecorded:
+    """Record the tokens and cost of one of the intake side's model calls."""
+    recorded = db.execute(
+        intake_model_calls.insert()
+        .values(**request.model_dump(), chat_id=chat["chat_id"], created_at=now())
+        .returning(intake_model_calls.c.intake_model_call_id)
+    ).scalar_one()
+    return UsageRecorded(intake_model_call_id=recorded)

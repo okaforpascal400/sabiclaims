@@ -112,15 +112,22 @@ def simulate_text(caller, number: str, text: str):
     return caller.post("/api/simulator/messages", json=body, headers=signed_in())
 
 
-def simulate_photo(caller, number: str, content: bytes, caption: str | None = None):
+def simulate_media(
+    caller, number: str, content: bytes, mime_type: str, caption: str | None = None
+):
+    """Send a photo, a PDF or a voice note as the customer on a number."""
     body = {
         "number": number,
-        "mime_type": "image/jpeg",
-        "filename": "photo.jpg",
+        "mime_type": mime_type,
+        "filename": None,
         "caption": caption,
         "content": base64.b64encode(content).decode(),
     }
     return caller.post("/api/simulator/media", json=body, headers=signed_in())
+
+
+def simulate_photo(caller, number: str, content: bytes, caption: str | None = None):
+    return simulate_media(caller, number, content, "image/jpeg", caption)
 
 
 def press_button(caller, number: str, button: str):

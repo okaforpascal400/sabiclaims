@@ -218,4 +218,16 @@ INTAKE_OPERATIONS = {
         {"transcript": None, "document": None, "screening": None},
     ),
     "get_message_media": ("GET", f"{INTAKE_MESSAGE}/media", None),
+    "get_intake_models": ("GET", f"{INTAKE_CHAT}/models", None),
+    "record_intake_usage": (
+        "POST",
+        f"{INTAKE_CHAT}/model-usage",
+        {
+            "purpose": "conversation",
+            "model": "openai/gpt-6-luna",
+            "input_tokens": 1200,
+            "output_tokens": 300,
+            "cost": 0.0003,
+        },
+    ),
 }

@@ -1,5 +1,6 @@
 """The check for instructions hidden in a claim: a second model reads the claim before
-the claim agent does, as in labs/week3day2_lab1.ipynb."""
+the claim agent does, as in labs/week3day2_lab1.ipynb. The intake agent checks what
+customers send on a chat with the same call, on instructions of its own."""
 
 from typing import Any, cast
 
@@ -30,17 +31,19 @@ class Screening(BaseModel):
     )
 
 
-def screen(llm: BaseChatModel, claim: str) -> tuple[BaseMessage, Screening | None]:
-    """Ask the model whether a claim tries to instruct whoever handles it, and return
-    its reply, which carries the call's cost, and its answer, or none when the answer
-    can't be read."""
+def screen(
+    llm: BaseChatModel, claim: str, instructions: str = SCREEN_INSTRUCTIONS
+) -> tuple[BaseMessage, Screening | None]:
+    """Ask the model whether a claim, or another text on the instructions given,
+    tries to instruct whoever handles it, and return its reply, which carries the
+    call's cost, and its answer, or none when the answer can't be read."""
     # Structured Outputs in a strict tool call, which LangChain reads after the
     # call, so an answer it can't read still comes back with the call's cost.
     checker = llm.with_structured_output(
         Screening, method="function_calling", strict=True, include_raw=True
     )
     messages = [
-        {"role": "system", "content": SCREEN_INSTRUCTIONS},
+        {"role": "system", "content": instructions},
         {"role": "user", "content": claim},
     ]
     result = cast(dict[str, Any], checker.invoke(messages))

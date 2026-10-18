@@ -29,10 +29,11 @@ from agent.agentcore_app import (
     read,
 )
 from agent.checkpoints import Pool, open_checkpoint_pool
-from agent.connection import Refused, api_key
+from agent.connection import INTAKE_KEY, Refused, api_key, intake_key
 from agent.console import show_reports
 from agent.handler_answer import SENT_BACK, answer_of
 from agent.harness import claim_graphs, paused
+from agent.intake import turns as intake_turns
 from agent.work import (
     Workers,
     carry_the_round_on,
@@ -50,6 +51,7 @@ NOT_READY = "The agent couldn't get ready: {error}"
 # The agent's credentials in AgentCore Identity on Runtime.
 CREDENTIALS = ("OPENROUTER_API_KEY", "UNDERCOVER_API_KEY", "DATABASE_URL")
 NEEDS_THE_KEY = "This needs the agent's API key"
+NO_INTAKE_KEY = "The intake agent needs UNDERCOVER_INTAKE_KEY, which isn't set"
 
 
 app = BedrockAgentCoreApp()
@@ -76,8 +78,26 @@ class ResumeClaim(Operation):
     claim_id: str
 
 
+class TakeMessage(Operation):
+    operation: Literal["take_message"]
+    chat_id: str
+    turn_id: str
+
+
+class AnswerSummary(Operation):
+    operation: Literal["answer_summary"]
+    chat_id: str
+    turn_id: str
+
+
 Payload = Annotated[
-    Health | WorkRun | WorkRound | CarryRoundOn | ResumeClaim,
+    Health
+    | WorkRun
+    | WorkRound
+    | CarryRoundOn
+    | ResumeClaim
+    | TakeMessage
+    | AnswerSummary,
     Field(discriminator="operation"),
 ]
 PAYLOADS: TypeAdapter[Payload] = TypeAdapter(Payload)
@@ -100,6 +120,8 @@ def get_ready() -> Workers:
     if identity.on_runtime():
         random.seed()
         identity.fetch_credentials(*CREDENTIALS)
+        if INTAKE_KEY in identity.providers():
+            identity.fetch_credentials(INTAKE_KEY)
     show_reports()
     api_key()
     return workers_on(open_checkpoint_pool())
@@ -173,6 +195,26 @@ def resume_claim(request: ResumeClaim, workers: Workers) -> None:
     in_background(app, "resume", partial(resume_telling_the_app, claim_id, agent))
 
 
+def take_intake_turn(request: TakeMessage | AnswerSummary, workers: Workers) -> None:
+    """Work a turn of the intake agent the app started on a chat, refusing one the
+    intake agent can't work: without the intake side's key, or a turn that isn't
+    working."""
+    try:
+        intake_key()
+    except RuntimeError as missing:
+        raise Refusal(NO_INTAKE_KEY) from missing
+    try:
+        turn = intake_turns.the_turn(request.chat_id, request.turn_id)
+    except intake_turns.NotThisTurn as refusal:
+        raise Refusal(str(refusal)) from refusal
+    work = (
+        intake_turns.take_message
+        if isinstance(request, TakeMessage)
+        else intake_turns.answer_summary
+    )
+    in_background(app, "intake", partial(work, turn, workers.saver))
+
+
 def start(request: Payload, workers: Workers) -> dict[str, Any]:
     """Hand an operation its work, and answer that the agent took it."""
     match request:
@@ -186,6 +228,8 @@ def start(request: Payload, workers: Workers) -> dict[str, Any]:
             carry_round_on(request, workers)
         case ResumeClaim():
             resume_claim(request, workers)
+        case TakeMessage() | AnswerSummary():
+            take_intake_turn(request, workers)
     return ACCEPTED
 
 

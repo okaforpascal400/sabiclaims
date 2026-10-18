@@ -1,7 +1,8 @@
 """The connection to the UnderCover backend: its address, the one HTTP client, the
-agent's API key, and how a request is sent and refused. The claim agent's API and the
-improver's API send their requests through it with the agent's key, and the
-Copilot's with a handler's sign-in."""
+agent's API key and the intake side's, and how a request is sent and refused. The claim
+agent's API and the improver's API send their requests through it with the agent's
+key, the Copilot's with a handler's sign-in, and the intake agent's with the intake
+side's key alone."""
 
 import os
 from typing import Any
@@ -13,6 +14,9 @@ from agent.refusals import REFUSED
 BACKEND_URL = os.getenv("UNDERCOVER_API", "http://127.0.0.1:8000")
 API_KEY_HEADER = "X-API-Key"
 MISSING_KEY = "UNDERCOVER_API_KEY is missing. Add it to .env"
+INTAKE_KEY_HEADER = "X-Intake-Key"
+INTAKE_KEY = "UNDERCOVER_INTAKE_KEY"
+MISSING_INTAKE_KEY = "UNDERCOVER_INTAKE_KEY is missing. Add it to .env"
 
 # Retries a refused connection for about 7 seconds, while the backend starts.
 backend = httpx.Client(
@@ -44,6 +48,14 @@ def api_key() -> str:
     return key
 
 
+def intake_key() -> str:
+    """The intake side's key, read as each request is sent."""
+    key = os.getenv(INTAKE_KEY)
+    if not key:
+        raise RuntimeError(MISSING_INTAKE_KEY)
+    return key
+
+
 def send(method: str, path: str, headers: dict[str, str], **request: Any) -> Any:
     """Send one request to the backend and return its JSON, or raise Refused."""
     response = backend.request(method, path, headers=headers, **request)
@@ -61,3 +73,9 @@ def call_as(sign_in: str, method: str, path: str, **request: Any) -> Any:
     """Send one request to the backend as the handler whose sign-in it is, with
     their access token and never the agent's key, as the Copilot does."""
     return send(method, path, {"Authorization": f"Bearer {sign_in}"}, **request)
+
+
+def call_as_intake(method: str, path: str, **request: Any) -> Any:
+    """Send one request to the backend as the intake side, with its own key and
+    never the agent's."""
+    return send(method, path, {INTAKE_KEY_HEADER: intake_key()}, **request)

@@ -303,20 +303,22 @@ New tables, all emptied by `npm run seed`:
 
 **What it builds:** `agent/intake/`, with the graph, its tools, reading photos and PDFs, transcribing voice notes, the check on everything before the model, the summary's pause, the turns, and the two operations in the agent's AgentCore app.
 
+**Built:** [Changed while building phase 3: `update_draft` takes one `change` object, as the API takes it; the intake side reads its models at `GET /api/intake/chats/{chat_id}/models` and records each model call at `POST .../model-usage`, so every intake route still names the chat; and an answer to the summary on a chat whose graph isn't paused there, as after its state was lost, is taken in as a message. Fixed from phase 1: a document the customer says they don't have now leaves the documents needed only by its name, where it had taken every document of its type with it, such as the hotel receipt with the dinner receipt.]
+
 **Why this shape:** it's the Copilot's shape, as the sidenote asks, with the identity check and the reading in code nodes so the rules the brief puts on them can't depend on the model.
 
-- [ ] pytest: the entry point reads `take_message` and `answer_summary` in its discriminated union, refuses unknown or extra inputs with a 400 naming them, answers `{"accepted": true}` at once and works the turn as an async task; without `UNDERCOVER_INTAKE_KEY` it refuses an intake operation and still does every other
-- [ ] pytest: `app_api.py` sends only the intake key, never the agent's (a recorder on the client's headers); `grep -rn "UNDERCOVER_API_KEY\|call(" agent/intake` finds nothing
-- [ ] Stub model: once a chat is confirmed, the messages held from before reach the model
-- [ ] Stub model: the tools read the chat and the customer from the context; none takes a customer, policy or claim id; a tool asked about another customer's claim has no way to name it, and the app refuses a forged chat id for another customer (403)
-- [ ] Stub model: an unreadable photo (stub vision reply `readable: false, problem: "too blurred"`) isn't attached, and the model's next input says only that it couldn't be read and why; the readable second photo is attached with its type and content
-- [ ] Stub model: a message, a transcript and a document the stub check flags are kept and marked with the check's reason, the flagged text appears in none of the model's inputs (checked across every call), and a flagged document is in the draft's `flagged_documents`
-- [ ] Stub model: a voice note is transcribed by the transcriber model, sent as an `input_audio` part with format `ogg`, and its transcript reaches the model as the customer's message
-- [ ] Stub model: `ready_to_submit` shows the summary and pauses at `confirm`; a new graph and saver built on the same thread (a restart) resumes with `Command(resume="submit")` and submits once; "change" goes back to the model; a typed message while the summary waits counts as change
-- [ ] Stub model: a turn stops after 15 model calls; parallel tool calls are off
-- [ ] Stub model: each model call, read, transcript and check records its tokens and cost with the app
-- [ ] `get_intake_models` names `openai/gpt-6-luna` at `low` for the conversation and photos and the transcriber, or `MODEL_NAME` for all three
-- [ ] `npm run check` passes, including `npm run check:runtime`
+- [x] pytest: the entry point reads `take_message` and `answer_summary` in its discriminated union, refuses unknown or extra inputs with a 400 naming them, answers `{"accepted": true}` at once and works the turn as an async task; without `UNDERCOVER_INTAKE_KEY` it refuses an intake operation and still does every other
+- [x] pytest: `app_api.py` sends only the intake key, never the agent's (a recorder on the client's headers); `grep -rn "UNDERCOVER_API_KEY\|call(" agent/intake` finds nothing
+- [x] Stub model: once a chat is confirmed, the messages held from before reach the model
+- [x] Stub model: the tools read the chat and the customer from the context; none takes a customer, policy or claim id; a tool asked about another customer's claim has no way to name it, and the app refuses a forged chat id for another customer (403)
+- [x] Stub model: an unreadable photo (stub vision reply `readable: false, problem: "too blurred"`) isn't attached, and the model's next input says only that it couldn't be read and why; the readable second photo is attached with its type and content
+- [x] Stub model: a message, a transcript and a document the stub check flags are kept and marked with the check's reason, the flagged text appears in none of the model's inputs (checked across every call), and a flagged document is in the draft's `flagged_documents`
+- [x] Stub model: a voice note is transcribed by the transcriber model, sent as an `input_audio` part with format `ogg`, and its transcript reaches the model as the customer's message
+- [x] Stub model: `ready_to_submit` shows the summary and pauses at `confirm`; a new graph and saver built on the same thread (a restart) resumes with `Command(resume="submit")` and submits once; "change" goes back to the model; a typed message while the summary waits counts as change
+- [x] Stub model: a turn stops after 15 model calls; parallel tool calls are off
+- [x] Stub model: each model call, read, transcript and check records its tokens and cost with the app
+- [x] `get_intake_models` names `openai/gpt-6-luna` at `low` for the conversation and photos, `google/gemini-3.5-flash-lite` at `minimal` for voice notes and the check's model as `get_screening` names it; with `MODEL_NAME`, that model for the conversation and the check, and `FREE_MEDIA_MODEL` (by default `thinkingmachines/inkling:free`, until the live check in phase 6) for photos and voice notes [Corrected while building phase 3: the bullet first named Luna for voice notes, which takes no audio, against the design above]
+- [x] `npm run check` passes, including `npm run check:runtime` (on this laptop, as agreed: `check:python` by hand with `pytest -n 2` and `check:ts` on its own, each test that times out run again alone)
 
 ## Phase 4: Telling the customer, and documents after a referral
 

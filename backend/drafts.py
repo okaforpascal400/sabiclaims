@@ -156,11 +156,20 @@ def note_needed(
     )
 
 
+def without(
+    needed: list[dict[str, Any]], document: DocumentNeeded
+) -> list[dict[str, Any]]:
+    """The documents needed, less the one the customer says they don't have, by its
+    name."""
+    return [n for n in needed if n["name"].casefold() != document.name.casefold()]
+
+
 def note_missing(db: Connection, chat: RowMapping, document: DocumentNeeded) -> Draft:
-    """Record a document the customer says they don't have, which is no longer
-    needed and was asked for."""
+    """Record a document the customer says they don't have, which was asked for and
+    is no longer needed. Only the document of that name leaves the documents
+    needed; another of its type is still needed."""
     draft = open_draft(db, chat)
-    needed = [n for n in draft["documents_needed"] if n["type"] != document.type]
+    needed = without(draft["documents_needed"], document)
     has_no = [*draft["customer_has_no"], document.model_dump(mode="json")]
     return write(
         db,
