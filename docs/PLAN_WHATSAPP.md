@@ -46,7 +46,7 @@ Phone simulator page ─► POST /api/simulator/messages ───────�
 
 - **One path in.** Meta's webhook and the simulator both call one function, `receiving.receive()`. It skips a message id it has seen, keeps the message, and either starts a turn and asks the agent to take it, or holds the message for the next turn. The two differ only in how the request is checked (Meta's signature or a signed-in handler) and in the chat's `simulated` flag.
   - **Why:** the brief wants the simulator to exercise the same path as Meta. With one function, everything the tests and the demo prove through the simulator also holds for Meta.
-- **One path out.** Every message we send, whether a reply, the summary, its buttons or an update on a claim, goes through `outbox.send()`. It records the message on the chat first, then sends it through the Cloud API when the WhatsApp settings are set. In a simulated chat it sends nothing, and the simulator reads the message from the chat's records.
+- **One path out.** Every message we send, whether a reply, the summary, its buttons or an update on a claim, goes through `outbox.send()`. It records the message on the chat first, then sends it through the Cloud API when the WhatsApp settings are set. In a simulated chat it sends nothing, and the simulator reads the message from the chat's records. A send Meta refuses is logged, and the message stays recorded without Meta's id. A summary longer than WhatsApp's 4,096 characters goes as several texts, split between lines.
   - **Why:** the dashboard and the simulator show exactly what we sent, and only one module talks to Meta.
 - **The webhook answers at once.** The webhook checks the signature, keeps the message, commits, asks the agent (which answers `{"accepted": true}` at once, as a dispatch does), and returns 200 to Meta. If the agent doesn't take it, the message stays held and is handed over with the chat's next turn, and Meta still gets its 200. A refusal would only make Meta send the message again, and the dedupe would then ignore it.
 
@@ -79,7 +79,7 @@ The identity check never touches a model, nor the agent at all. It runs in the a
 - **The documents still needed** are set by a tool, `note_documents_needed`, with the document types and plain-words names the intake agent found in section 5 through the context layer's lookups. It also records what it asked for, which the intake evaluation scores.
 - **The summary is written by the app** from the draft (`backend/intake_summary.py`): the trip, what happened, each item with its amount, the documents attached, those still missing, and any amount the customer stated that differs from its document. The model never writes it. It's sent as a text message, followed by a short message with WhatsApp's two reply buttons, Submit claim and Change something.
   - **Why two messages:** an interactive message's body is limited to 1,024 characters, and a claim with several items can be longer.
-- **Submitting** turns the draft into a row in `claims`: status `waiting`, the same fields as every other claim, `source` set to `whatsapp`, and `chat_id`.
+- **Submitting** turns the draft into a row in `claims`: status `waiting`, the same fields as every other claim, `source` set to `whatsapp`, and `chat_id`. [Added while building phase 2: the app refuses a submission unless the customer's latest press of a button came after the latest summary's buttons and was Submit claim, so the press is checked in code, not only by the graph.]
   - The claim's `story` is the customer's own account, and `amount_claimed` is the sum of the items.
   - A difference between a stated amount and a document goes into a new `intake_notes` field, such as "The customer first said $480.00; the bill shows $430.00.", which `get_claim` returns, so the claim agent sees it.
   - A flagged document goes into `flagged_documents`, with its name and the check's reason but never its content, so the claim agent knows something was withheld.
@@ -181,7 +181,7 @@ The documents read from photos are attached to the draft by `take_in` itself, no
 New tables, all emptied by `npm run seed`:
 
 - `chats`: the number, the customer once confirmed, the status (`confirming`, `collecting`, `waiting_to_submit`, `submitted`, `closed`), wrong answers, locked until, `simulated`, the count of turns, when the customer last wrote
-- `chat_messages`: the direction, the kind (text, photo, document, voice, button, summary, template), Meta's message id (unique, for the dedupe), the text, the transcript, the document read, the check's result, held or handed over, the turn
+- `chat_messages`: the direction, the kind (text, photo, document, voice, button, summary, template), Meta's message id (unique, for the dedupe), the text, the transcript, the document read, the check's result, the reply buttons it carried, when a turn took it in (until then it waits for one), the turn [Changed while building phase 2: `held` became `taken_in_at`, so a message a turn took but never took in, as when the turn failed or stopped, waits for the next turn too]
 - `chat_media`: the bytes, the type and the size, for a message
 - `drafts`: one open draft per chat, with its items, documents, documents needed and notes, as JSON, like a claim's items and documents
 - `intake_turns`: as `copilot_turns`
@@ -285,18 +285,18 @@ New tables, all emptied by `npm run seed`:
 
 **Why now:** this is the one path every message takes. Building it before the intake agent means the agent is built against a tested, stable path. It also gets the parts Meta cares about (the signature, the 200 at once, the dedupe) right without a model in the way.
 
-- [ ] pytest: the verification answers `hub.challenge` for the right verify token and 403 for a wrong one
-- [ ] pytest: a POST with a wrong or missing `X-Hub-Signature-256` gets a 403, writes a warning to the log, and writes nothing to the database, even for a body that isn't JSON; a correct signature over the raw body is accepted
-- [ ] pytest: a new chat, known number or not, is asked for its date of birth and the agent isn't asked; the answer is stored as "(date of birth given)"; a confirmed chat's held messages go to the agent with its first turn; an unknown number, a wrong date and a locked chat get the refusal and the agent is never asked
-- [ ] pytest: the same Meta message id delivered twice keeps one message and asks the agent once
-- [ ] pytest: a message to a chat with no working turn starts a turn and asks the agent with `take_message`; a message while a turn works is held; `finish_intake_turn` with held messages opens the next turn with them in the order they arrived, and with none closes the turn; a message arriving between the two is never lost (a test that interleaves them)
-- [ ] pytest: when the agent isn't running, the webhook still answers 200, the message stays held, and the chat's next message hands both over
-- [ ] pytest: a turn working for 20 minutes reads as stopped, and the next message starts a new turn with every held message
-- [ ] pytest: the summary is written from the draft in our records, with the trip, what happened, each item and amount, the documents attached and missing, and a stated amount that differs from its document; changing the draft through the API changes the summary, whatever the model wrote; it's sent as a text and a buttons message, each under WhatsApp's limits
-- [ ] pytest: the outbox records every message on the chat; with the Cloud API on it calls the Meta stand-in with the access token and phone number id; in a simulated chat it calls nothing
-- [ ] pytest: the simulator's routes exist only with no WhatsApp settings (404 otherwise), need a signed-in handler, and go through `receive()` with `simulated` set; a photo over 4 MB is refused (413)
-- [ ] pytest: media from Meta is downloaded once, on its first read, and stored in `chat_media`
-- [ ] e2e: the agent's stand-in receives `take_message` with the chat id when a message is posted through the simulator's route
+- [x] pytest: the verification answers `hub.challenge` for the right verify token and 403 for a wrong one
+- [x] pytest: a POST with a wrong or missing `X-Hub-Signature-256` gets a 403, writes a warning to the log, and writes nothing to the database, even for a body that isn't JSON; a correct signature over the raw body is accepted
+- [x] pytest: a new chat, known number or not, is asked for its date of birth and the agent isn't asked; the answer is stored as "(date of birth given)"; a confirmed chat's held messages go to the agent with its first turn; an unknown number, a wrong date and a locked chat get the refusal and the agent is never asked
+- [x] pytest: the same Meta message id delivered twice keeps one message and asks the agent once
+- [x] pytest: a message to a chat with no working turn starts a turn and asks the agent with `take_message`; a message while a turn works is held; `finish_intake_turn` with held messages opens the next turn with them in the order they arrived, and with none closes the turn; a message arriving between the two is never lost (a test that interleaves them)
+- [x] pytest: when the agent isn't running, the webhook still answers 200, the message stays held, and the chat's next message hands both over
+- [x] pytest: a turn working for 20 minutes reads as stopped, and the next message starts a new turn with every held message
+- [x] pytest: the summary is written from the draft in our records, with the trip, what happened, each item and amount, the documents attached and missing, and a stated amount that differs from its document; changing the draft through the API changes the summary, whatever the model wrote; it's sent as a text and a buttons message, each under WhatsApp's limits
+- [x] pytest: the outbox records every message on the chat; with the Cloud API on it calls the Meta stand-in with the access token and phone number id; in a simulated chat it calls nothing
+- [x] pytest: the simulator's routes exist only with no WhatsApp settings (404 otherwise), need a signed-in handler, and go through `receive()` with `simulated` set; a photo over 4 MB is refused (413)
+- [x] pytest: media from Meta is downloaded once, on its first read, and stored in `chat_media`
+- [x] e2e: the agent's stand-in receives `take_message` with the chat id when a message is posted through the simulator's route
 - [ ] `npm run check` passes
 
 ## Phase 3: The UnderCover Intake Agent

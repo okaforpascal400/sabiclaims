@@ -491,7 +491,7 @@ chats = Table(
     Column("customer_wrote_at", Text),
     Column("created_at", Text, nullable=False),
 )
-# Each message in a chat, either way: the customer's, held until a turn takes it,
+# Each message in a chat, either way: the customer's, waiting until a turn takes it,
 # with what was read from it and what the check found, and each one we sent.
 chat_messages = Table(
     "chat_messages",
@@ -507,7 +507,10 @@ chat_messages = Table(
     Column("document", JSON),
     Column("screening", JSON),
     Column("template", Text),
-    Column("held", Boolean, nullable=False),
+    # The titles of a message's reply buttons, for a summary's buttons.
+    Column("buttons", JSON, nullable=False),
+    # When a turn took the customer's message in; until then it waits for one.
+    Column("taken_in_at", Text),
     Column("turn_id", Text, ForeignKey("intake_turns.turn_id")),
     Column("created_at", Text, nullable=False),
 )

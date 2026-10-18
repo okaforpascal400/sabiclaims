@@ -10,15 +10,17 @@ from sqlalchemy import Connection, RowMapping, select
 
 from backend.database import policies
 from backend.drafts import differing
-from backend.models import DraftItem
+from backend.models import DraftItem, SummaryButton
 from backend.money import dollars
 
 INTRO = "Here's your claim. Please check it before you submit it."
 DIFFERS = "You said {stated} for {description}; the document shows {document}"
-ASK = "Press Submit claim to send it to our claims team, or Change something."
+ASK = (
+    f"Press {SummaryButton.SUBMIT} to send it to our claims team, or "
+    f"{SummaryButton.CHANGE}."
+)
+# The message the reply buttons come with, after the summary.
 BUTTONS_TEXT = "Is everything right?"
-SUBMIT = "Submit claim"
-CHANGE = "Change something"
 
 
 def spelled(day: str) -> str:

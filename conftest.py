@@ -15,7 +15,14 @@ from agent.copilot.memory import MEMORY_ID as COPILOT_MEMORY_ID
 from agent.direct import CONTEXT_URL
 from agent.gateway import GATEWAY_URL
 from agent.memory import MEMORY_ID
-from backend import agent_service, auth, copilot_service, judge, whatsapp_settings
+from backend import (
+    agent_service,
+    auth,
+    copilot_service,
+    judge,
+    whatsapp,
+    whatsapp_settings,
+)
 from backend.dashboard import DashboardFiles
 from backend.dashboard import mount as dashboard_mount
 from backend.database import engine, seed
@@ -25,6 +32,7 @@ from backend.tests.dashboard_build import stand_in_build
 from backend.tests.intake_requests import TEST_INTAKE_KEY
 from backend.tests.judging import JUDGE_URL, answer
 from backend.tests.sign_in import PUBLIC_KEYS, SUPABASE_URL
+from backend.tests.whatsapp_requests import CLOUD_API, MetaStandIn
 
 # The agent's API key in the tests, which the backend and the agent share.
 TEST_KEY = "test-agent-key-0123456789abcdefghijklmnop"
@@ -98,6 +106,25 @@ def intake_key(monkeypatch):
     for name in whatsapp_settings.SETTINGS:
         monkeypatch.delenv(name, raising=False)
     return TEST_INTAKE_KEY
+
+
+@pytest.fixture
+def cloud_api(monkeypatch):
+    """Set all four WhatsApp settings, so the app talks to Meta and the phone
+    simulator is off."""
+    for name, value in CLOUD_API.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.fixture(autouse=True)
+def meta(monkeypatch):
+    """Stand in for Meta's Graph API, keeping every request the app sends it."""
+    stand_in = MetaStandIn()
+    client = httpx.Client(
+        base_url=whatsapp.GRAPH_API, transport=httpx.MockTransport(stand_in)
+    )
+    monkeypatch.setattr(whatsapp, "meta", client)
+    return stand_in
 
 
 @pytest.fixture(autouse=True)

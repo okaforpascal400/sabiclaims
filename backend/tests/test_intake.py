@@ -26,6 +26,7 @@ from backend.tests.intake_requests import (
     intake,
     item,
     new_chat,
+    press,
 )
 from backend.tests.rows import count
 from backend.tests.sign_in import signed_in
@@ -87,7 +88,9 @@ def test_no_intake_operation_takes_a_customer_or_a_claim_id():
     assert len(operations) == len(INTAKE_OPERATIONS)
     models = schema["components"]["schemas"]
     for path, operation in operations:
-        assert re.findall(r"{(\w+)}", path) == ["chat_id"]
+        [chat, *rest] = re.findall(r"{(\w+)}", path)
+        assert chat == "chat_id"
+        assert set(rest) <= {"turn_id", "message_id"}
         names = references(operation.get("requestBody", {}))
         while names:
             model = models[names.pop()]
@@ -237,6 +240,7 @@ def submitted(client) -> tuple[str, dict]:
     dinner = {"document": {"type": "receipt", "name": "the dinner receipt"}}
     intake(client, "POST", draft_path(chat_id, "/missing"), dinner)
     intake(client, "POST", draft_path(chat_id, "/summary"))
+    press(chat_id, "Submit claim")
     answer = intake(client, "POST", draft_path(chat_id, "/submission"))
     assert answer.status_code == 200
     return chat_id, answer.json()

@@ -88,7 +88,9 @@ from backend.records import check_calculation, check_request
 from backend.round_state import round_row, why_no_claim_starts
 from backend.runs import router as runs
 from backend.sent_back import keep, sent_back_of
+from backend.simulator import router as simulator
 from backend.views import to_claim, to_summary
+from backend.webhook import router as webhook
 
 ATTEMPTS = 2
 NOT_APPROVED = "Claim {claim_id} has not been approved"
@@ -121,6 +123,8 @@ app.include_router(improvement)
 app.include_router(copilot)
 app.include_router(customers_router)
 app.include_router(intake)
+app.include_router(webhook)
+app.include_router(simulator)
 
 SignsOffOverTheLimit = Annotated[Handler, Depends(senior("sign this off"))]
 SendsBack = Annotated[Handler, Depends(senior("send this back"))]

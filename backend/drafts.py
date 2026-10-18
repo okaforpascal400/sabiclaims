@@ -11,17 +11,20 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
-from backend.database import claims, drafts, now, policies, waiting_claim
+from backend.database import chat_messages, claims, drafts, now, policies, waiting_claim
 from backend.models import (
     AttachRequest,
     ChatStatus,
     ClaimSource,
+    Direction,
     DocumentNeeded,
     Draft,
     DraftChange,
     DraftItem,
     DraftStatus,
     FlagRequest,
+    MessageKind,
+    SummaryButton,
     to_the_cent,
 )
 from backend.money import dollars
@@ -30,6 +33,7 @@ NOT_THEIR_POLICY = "Policy {policy_id} isn't one of this customer's active polic
 NOT_COMPLETE = "The draft isn't complete: it needs {missing}"
 NO_SUMMARY = "The customer hasn't been shown the summary of this draft"
 NOTHING_TO_SUBMIT = "This chat has no draft waiting to be submitted"
+NOT_PRESSED = "The customer hasn't pressed Submit claim under the latest summary"
 ACTIVE = "active"
 CLAIM_NUMBER = re.compile(r"CLM-(\d+)")
 # What a draft needs before its summary is shown, by field, in plain words.
@@ -266,6 +270,33 @@ def claim_record(db: Connection, draft: RowMapping) -> dict[str, Any]:
     }
 
 
+def latest_message(db: Connection, chat_id: str, direction: Direction, kind: str):
+    """A chat's latest message one way of one kind, or none."""
+    query = (
+        select(chat_messages)
+        .where(
+            chat_messages.c.chat_id == chat_id,
+            chat_messages.c.direction == direction,
+            chat_messages.c.kind == kind,
+        )
+        .order_by(chat_messages.c.message_id.desc())
+    )
+    return db.execute(query).mappings().first()
+
+
+def pressed_submit(db: Connection, chat_id: str) -> bool:
+    """Say whether the customer's latest press of a button came after the latest
+    summary's buttons, and was Submit claim."""
+    buttons = latest_message(db, chat_id, Direction.OUT, MessageKind.BUTTONS)
+    press = latest_message(db, chat_id, Direction.IN, MessageKind.BUTTON)
+    return (
+        buttons is not None
+        and press is not None
+        and press["message_id"] > buttons["message_id"]
+        and press["text"] == SummaryButton.SUBMIT
+    )
+
+
 def submit(db: Connection, chat: RowMapping) -> str:
     """Submit a chat's draft, once its summary has been shown, as a waiting claim in
     our queue, from WhatsApp, with the chat's id, the intake agent's notes and the
@@ -276,6 +307,8 @@ def submit(db: Connection, chat: RowMapping) -> str:
         raise HTTPException(409, NOTHING_TO_SUBMIT)
     if draft["status"] != DraftStatus.SUMMARY_SHOWN:
         raise HTTPException(409, NO_SUMMARY)
+    if not pressed_submit(db, chat["chat_id"]):
+        raise HTTPException(409, NOT_PRESSED)
     record = claim_record(db, draft)
     moved = db.execute(
         update(drafts)

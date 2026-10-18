@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from backend.chats import answer_birth_date, chat_for
 from backend.database import engine
 from backend.dependencies import API_KEY_HEADER, INTAKE_KEY_HEADER
+from backend.models import MessageKind
+from backend.receiving import Incoming, keep
 
 # Tyler Brooks, born 2 August 1995, whose one policy is POL-2102.
 TYLER = "+1 615 555 0169"
@@ -36,6 +38,17 @@ def confirmed(number: str = TYLER, birth_date: str = TYLERS_BIRTH_DATE) -> str:
         chat = chat_for(db, number, True)
         answer_birth_date(db, chat, birth_date, datetime.now(UTC))
     return chat_id
+
+
+def press(chat_id: str, button: str) -> int:
+    """Record the customer's press of one of the summary's buttons, straight in the
+    app's records, with no turn, and return its message's id."""
+    with engine().begin() as db:
+        return keep(db, chat_id, Incoming(MessageKind.BUTTON, button), button)
+
+
+def turn_path(chat_id: str, turn_id: str, rest: str = "") -> str:
+    return f"/api/intake/chats/{chat_id}/turns/{turn_id}{rest}"
 
 
 def intake(caller, method: str, path: str, body=None):

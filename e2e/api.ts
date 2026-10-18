@@ -294,6 +294,20 @@ export async function getProposal(
 export const createVersion = (request: Request, roundId: string) =>
   send(request, "POST", `${roundPath(roundId)}/version`);
 
+// Sends a text as a customer on a number, through the phone simulator, as a
+// signed-in handler.
+export async function sendSimulatedText(
+  request: Request,
+  number: string,
+  text: string,
+) {
+  const response = await request.post("/api/simulator/messages", {
+    data: { number, text },
+    headers: await signedInAs(request, HANDLERS.dana),
+  });
+  await expect(response).toBeOK();
+}
+
 // Stops the runs and rounds the tests started that are still going, through
 // the stand-in for the agent, so the next test can start its own.
 export async function stopTheWork(request: Request) {

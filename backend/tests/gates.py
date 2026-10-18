@@ -7,7 +7,9 @@ from backend.tests.settings_requests import STARTING
 ROUND = "/api/improvement/rounds/round-1"
 PROPOSAL = f"{ROUND}/proposals/proposal-1"
 
-OPEN = {"health"}
+# Meta checks its own requests to the webhook with its signature, and its
+# verification with our verify token.
+OPEN = {"health", "verify_webhook", "receive_webhook"}
 
 # Every operation only the agent's side calls.
 AGENT_OPERATIONS = {
@@ -125,10 +127,41 @@ HANDLER_OPERATIONS = {
     ),
     "pause_turn": ("POST", f"{TURN}/pause", {"claim_id": "CLM-1002"}),
     "fail_turn": ("POST", f"{TURN}/failure", {"reason": "It broke"}),
+    "list_simulator_customers": ("GET", "/api/simulator/customers", None),
+    "list_simulator_photos": ("GET", "/api/simulator/photos", None),
+    "get_simulator_photo": (
+        "GET",
+        "/api/simulator/photos/tyler_hotel_receipt.jpg",
+        None,
+    ),
+    "get_simulator_chat": ("GET", "/api/simulator/chats/16155550169", None),
+    "send_simulated_text": (
+        "POST",
+        "/api/simulator/messages",
+        {"number": "+1 615 555 0169", "text": "Hello"},
+    ),
+    "send_simulated_media": (
+        "POST",
+        "/api/simulator/media",
+        {
+            "number": "+1 615 555 0169",
+            "mime_type": "image/jpeg",
+            "filename": None,
+            "caption": None,
+            "content": "aGVsbG8=",
+        },
+    ),
+    "press_simulated_button": (
+        "POST",
+        "/api/simulator/buttons",
+        {"number": "+1 615 555 0169", "button": "Submit claim"},
+    ),
 }
 
 INTAKE_CHAT = "/api/intake/chats/chat-1"
 INTAKE_DRAFT = f"{INTAKE_CHAT}/draft"
+INTAKE_TURN = f"{INTAKE_CHAT}/turns/turn-1"
+INTAKE_MESSAGE = f"{INTAKE_CHAT}/messages/1"
 ITEM = {
     "description": "Hotel",
     "category": "accommodation",
@@ -175,4 +208,14 @@ INTAKE_OPERATIONS = {
     ),
     "show_summary": ("POST", f"{INTAKE_DRAFT}/summary", None),
     "submit_draft": ("POST", f"{INTAKE_DRAFT}/submission", None),
+    "get_intake_turn": ("GET", INTAKE_TURN, None),
+    "send_reply": ("POST", f"{INTAKE_TURN}/replies", {"text": "Thanks, Tyler."}),
+    "finish_intake_turn": ("POST", f"{INTAKE_TURN}/finish", None),
+    "fail_intake_turn": ("POST", f"{INTAKE_TURN}/failure", {"reason": "It broke"}),
+    "take_in_message": (
+        "POST",
+        f"{INTAKE_MESSAGE}/taken-in",
+        {"transcript": None, "document": None, "screening": None},
+    ),
+    "get_message_media": ("GET", f"{INTAKE_MESSAGE}/media", None),
 }

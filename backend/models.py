@@ -2,7 +2,7 @@
 
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -1302,3 +1302,160 @@ class Summary(BaseModel):
     """The summary of a draft, written in code from our records."""
 
     text: str
+
+
+# Messages in and out of a chat, and the intake agent's turns.
+
+
+class Direction(StrEnum):
+    IN = "in"
+    OUT = "out"
+
+
+class MessageKind(StrEnum):
+    """What a chat's message is: the customer's text, photo, PDF, voice note or
+    press of a button, or our reply, summary, buttons or template."""
+
+    TEXT = "text"
+    PHOTO = "photo"
+    DOCUMENT = "document"
+    VOICE = "voice"
+    BUTTON = "button"
+    REPLY = "reply"
+    SUMMARY = "summary"
+    BUTTONS = "buttons"
+    TEMPLATE = "template"
+
+
+class SummaryButton(StrEnum):
+    """The two reply buttons under a draft's summary."""
+
+    SUBMIT = "Submit claim"
+    CHANGE = "Change something"
+
+
+class IntakeOperation(StrEnum):
+    """What a turn of the intake agent does: take the customer's messages, or carry
+    on from the summary with their answer."""
+
+    TAKE_MESSAGE = "take_message"
+    ANSWER_SUMMARY = "answer_summary"
+
+
+class IntakeTurnStatus(StrEnum):
+    """Where one of the intake agent's turns stands. A turn reads as stopped when it
+    has been working too long; it is never recorded as stopped."""
+
+    WORKING = "working"
+    DONE = "done"
+    FAILED = "failed"
+    STOPPED = "stopped"
+
+
+class MediaInfo(BaseModel):
+    mime_type: str
+    filename: str | None
+    size: int | None = Field(description="In bytes, once it's downloaded")
+
+
+class ChatMessage(BaseModel):
+    """A message in a chat, either way, with what was read from it and what the
+    check found."""
+
+    message_id: int
+    direction: Direction
+    kind: MessageKind
+    text: str | None
+    transcript: str | None
+    document: dict[str, Any] | None = Field(description="What was read from a photo")
+    screening: dict[str, Any] | None = Field(description="What the check found")
+    template: str | None = Field(description="The template it was sent as, if any")
+    buttons: list[str]
+    media: MediaInfo | None
+    taken_in: bool = Field(description="The intake agent has taken it in")
+    turn_id: str | None
+    created_at: str
+
+
+class ChatView(BaseModel):
+    """A chat as the team sees it."""
+
+    chat_id: str | None = Field(description="None before the number first writes")
+    phone: str
+    customer_name: str | None = Field(description="Once the chat is confirmed")
+    status: ChatStatus
+    simulated: bool
+    messages: list[ChatMessage]
+
+
+class IntakeMessage(BaseModel):
+    """A customer's message in a turn, as the intake agent takes it in."""
+
+    message_id: int
+    kind: MessageKind
+    text: str | None
+    media: MediaInfo | None
+    taken_in: bool
+
+
+class IntakeTurn(BaseModel):
+    turn_id: str
+    number: int
+    operation: IntakeOperation
+    status: IntakeTurnStatus
+    messages: list[IntakeMessage]
+
+
+ChatText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)
+]
+
+
+class ReplyRequest(BaseModel):
+    text: ChatText = Field(description="The reply to the customer")
+
+
+class TakenInRequest(BaseModel):
+    """What the intake side made of a customer's message before its model saw it."""
+
+    transcript: str | None = Field(description="A voice note's words, or null")
+    document: dict[str, Any] | None = Field(
+        description="What was read from a photo or a PDF, or null"
+    )
+    screening: dict[str, Any] | None = Field(
+        description="What the check found, or null when nothing was checked"
+    )
+
+
+class MessageMedia(BaseModel):
+    mime_type: str
+    filename: str | None
+    content: str = Field(description="The bytes, in base64")
+
+
+class Received(BaseModel):
+    received: int = Field(description="How many customer messages the delivery held")
+
+
+class SimulatorCustomer(BaseModel):
+    customer_id: str
+    name: str
+    phone: str
+
+
+class SimulatedText(BaseModel):
+    number: str = Field(min_length=1, description="The number the customer writes from")
+    text: ChatText
+
+
+class SimulatedMedia(BaseModel):
+    number: str = Field(min_length=1, description="The number the customer writes from")
+    mime_type: str = Field(pattern=r"^(image|audio|application)/[\w.+-]+$")
+    filename: str | None
+    caption: str | None
+    content: str = Field(description="The bytes, in base64, at most 4 MB")
+
+
+class SimulatedButton(BaseModel):
+    number: str = Field(min_length=1, description="The number the customer writes from")
+    button: SummaryButton

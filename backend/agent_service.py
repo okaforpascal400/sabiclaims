@@ -65,3 +65,15 @@ def resume_claim(claim_id: str) -> None:
     """Ask the agent to resume a paused claim with its handler's answer, which it
     reads from the claim."""
     ask({"operation": "resume_claim", "claim_id": claim_id})
+
+
+def take_message(chat_id: str, turn_id: str) -> None:
+    """Ask the agent to work a turn of the intake agent on a chat's messages, which
+    it reads from the turn."""
+    ask({"operation": "take_message", "chat_id": chat_id, "turn_id": turn_id})
+
+
+def answer_summary(chat_id: str, turn_id: str) -> None:
+    """Ask the agent to carry a chat on from its summary with the customer's answer,
+    which it reads from the turn."""
+    ask({"operation": "answer_summary", "chat_id": chat_id, "turn_id": turn_id})

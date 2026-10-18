@@ -11,3 +11,6 @@ export const COPILOT_STAND_IN = "http://127.0.0.1:8007";
 // The test backend's API key for the agent's side, and the header that carries it.
 export const AGENT_KEY = "e2e-agent-key-0123456789abcdefghijklmnopq";
 export const AGENT_KEY_HEADERS = { "X-API-Key": AGENT_KEY };
+
+// The test backend's key for the intake side.
+export const INTAKE_KEY = "e2e-intake-key-0123456789abcdefghijklmno";

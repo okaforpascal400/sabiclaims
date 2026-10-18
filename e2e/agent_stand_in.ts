@@ -2,17 +2,19 @@
 // /ping, answers the health check, and takes every other payload the backend
 // posts to /invocations with the agent's key, starting nothing and listing them
 // at /api/started. On POST /api/stop it stops each run and round it was given
-// that's still going, through the app's operations with the agent's key, so the
-// next test can start its own.
+// that's still going, through the app's operations with the agent's key, and
+// each intake turn, with the intake side's key, so the next test can start its
+// own.
 import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 import type { Payload } from "./api";
-import { roundPath, runPath } from "./paths.ts";
+import { intakeTurnPath, roundPath, runPath } from "./paths.ts";
 import { reply } from "./stand_in.ts";
 
 const started: Payload[] = [];
 const app = process.env.UNDERCOVER_API ?? "";
 const key = process.env.UNDERCOVER_API_KEY ?? "";
+const intakeKey = process.env.UNDERCOVER_INTAKE_KEY ?? "";
 const OVER = { reason: "The test is over" };
 
 // Stops one piece of work the stand-in was given, if it's still going; the app
@@ -27,12 +29,32 @@ async function stop(path: string) {
     throw new Error(`${path}/failure answered ${String(response.status)}`);
 }
 
+// Stops an intake turn, if it's still working; the app answers a 409 for one
+// that has ended, which it leaves as it is.
+async function stopTurn(path: string) {
+  const response = await fetch(`${app}${path}/failure`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Intake-Key": intakeKey,
+    },
+    body: JSON.stringify(OVER),
+  });
+  if (!response.ok && response.status !== 409)
+    throw new Error(`${path}/failure answered ${String(response.status)}`);
+}
+
 async function stopTheWork() {
   for (const payload of started) {
     if (payload.operation === "work_run")
       await stop(runPath(String(payload.run_id)));
     else if (typeof payload.round_id === "string")
       await stop(roundPath(payload.round_id));
+    else if (
+      typeof payload.chat_id === "string" &&
+      typeof payload.turn_id === "string"
+    )
+      await stopTurn(intakeTurnPath(payload.chat_id, payload.turn_id));
   }
 }
 

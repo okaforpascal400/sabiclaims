@@ -6,6 +6,7 @@ import {
   AUTH_STAND_IN,
   COPILOT_STAND_IN,
   DASHBOARD,
+  INTAKE_KEY,
   JUDGE_STAND_IN,
 } from "./e2e/servers";
 import { HANDLERS, TEST_PASSWORD } from "./e2e/handlers";
@@ -48,6 +49,13 @@ export default defineConfig({
         JUDGE_URL: JUDGE_STAND_IN,
         OPENROUTER_API_KEY: "e2e-key",
         UNDERCOVER_API_KEY: AGENT_KEY,
+        UNDERCOVER_INTAKE_KEY: INTAKE_KEY,
+        // No WhatsApp settings, whatever the shell has, so the phone simulator
+        // is on and nothing is sent to Meta.
+        WHATSAPP_ACCESS_TOKEN: "",
+        WHATSAPP_PHONE_NUMBER_ID: "",
+        WHATSAPP_APP_SECRET: "",
+        WHATSAPP_VERIFY_TOKEN: "",
       },
     },
     {
@@ -62,6 +70,7 @@ export default defineConfig({
         PORT: new URL(AGENT_STAND_IN).port,
         UNDERCOVER_API: BACKEND,
         UNDERCOVER_API_KEY: AGENT_KEY,
+        UNDERCOVER_INTAKE_KEY: INTAKE_KEY,
       },
     },
     {
