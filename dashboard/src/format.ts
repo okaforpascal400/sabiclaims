@@ -9,6 +9,7 @@ import type {
   Verdict,
   VersionStatus,
 } from "./api";
+import type { ChatStatus } from "./chat";
 import type { Source } from "./sources";
 
 const dollars = new Intl.NumberFormat("en-US", {
@@ -125,6 +126,22 @@ export const statusLabels: Record<Status, string> = {
   sent_back: "Sent back",
   decided: "Decided",
   left_for_handler: "Left for a handler",
+};
+
+// Who a chat is with: the customer once confirmed, or else their number.
+export function chatName(chat: {
+  customer_name: string | null;
+  phone: string;
+}): string {
+  return chat.customer_name ?? `+${chat.phone}`;
+}
+
+export const chatStatusLabels: Record<ChatStatus, string> = {
+  confirming: "Confirming identity",
+  collecting: "Collecting",
+  waiting_to_submit: "Waiting for the customer to submit",
+  submitted: "Submitted",
+  closed: "Closed",
 };
 
 export const runLabels: Record<RunStatus, string> = {

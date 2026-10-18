@@ -140,6 +140,10 @@ def record(chat_id: str, purpose: app_api.Purpose, named: Named, reply: BaseMess
     )
 
 
+def flagged(screening: Screening | None) -> bool:
+    return screening is not None and screening.instructions_found
+
+
 @dataclass
 class TakingIn:
     """One of the customer's messages as code takes it in: what the app records of
@@ -221,22 +225,27 @@ class TakingIn:
             media["content"],
         )
         record(self.chat_id, "reading", self.models.reader, reply)
-        told = self.document(read)
-        if caption := self.message["text"]:
-            screening = self.check(caption)
-            if not (screening and screening.instructions_found):
-                told.append(CAPTION.format(caption=caption))
+        caption = self.message["text"]
+        captioned = self.check(caption) if caption else None
+        told = self.document(read, captioned)
+        if caption and not flagged(captioned):
+            told.append(CAPTION.format(caption=caption))
         return told
 
-    def document(self, read: reading.Reading | None) -> list[str]:
+    def document(
+        self, read: reading.Reading | None, captioned: Screening | None
+    ) -> list[str]:
         """Attach a readable document the check passes; keep one it flags out of
-        the draft; and tell the model only why one couldn't be read."""
+        the draft; and tell the model only why one couldn't be read. The message
+        is recorded with its caption's check when that flagged it, so a flagged
+        caption is marked too."""
         if read is None or not read.readable or not (read.name and read.type):
             problem = (read and read.problem) or CANT_TELL
-            self.taken(document=read and read.model_dump())
+            self.taken(document=read and read.model_dump(), screening=captioned)
             return [UNREADABLE.format(problem=problem)]
         screening = self.check(f"{read.name}\n{read.content or ''}")
-        self.taken(document=read.model_dump(), screening=screening)
+        kept = captioned if flagged(captioned) else screening
+        self.taken(document=read.model_dump(), screening=kept)
         if screening and screening.instructions_found:
             flag = {
                 "message_id": self.message_id,

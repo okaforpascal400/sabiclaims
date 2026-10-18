@@ -4,6 +4,7 @@ read, and the kind of card each one makes. The sign-off is a schema the model ca
 for, which the graph answers itself: no tool pays."""
 
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 
 from langchain.tools import BaseTool, ToolRuntime, tool
@@ -24,6 +25,9 @@ SIGN_OFF = "sign_off_claim"
 SEARCH_MEMORY = "search_memory"
 # A search needs a word to look for, and a note something to say.
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# What the model reads in place of a chat's message the check flagged, so no
+# instruction hidden in it reaches the model.
+WITHHELD = "Withheld: the check found instructions to an AI in this message"
 Agents = Annotated[
     int | None,
     Field(
@@ -76,6 +80,43 @@ def get_claim(claim_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
 def list_steps(claim_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
     """List the claim agent's steps on a claim, in order, with what it looked up."""
     return as_json(app_api.list_steps(sign_in_of(runtime), claim_id))
+
+
+def this_monday() -> date:
+    """The first day of this week, Monday, in UTC."""
+    today = datetime.now(UTC).date()
+    return today - timedelta(days=today.weekday())
+
+
+@tool
+def count_whatsapp_claims(runtime: ToolRuntime[CopilotContext]) -> str:
+    """Count the claims that came in on WhatsApp this week, from Monday in UTC."""
+    return as_json(app_api.count_whatsapp_claims(sign_in_of(runtime), this_monday()))
+
+
+def as_the_model_reads(message: dict[str, Any]) -> dict[str, Any]:
+    """A chat's message as the model reads it, with no file name, which the
+    customer chose and no check reads. One the check flagged keeps only that it
+    was flagged, as the check's reason can quote what it found."""
+    media = message["media"] and message["media"] | {"filename": None}
+    screening = message["screening"]
+    if not (screening and screening["instructions_found"]):
+        return message | {"media": media}
+    return message | {
+        "text": WITHHELD,
+        "transcript": None,
+        "document": None,
+        "screening": {"instructions_found": True},
+        "media": media,
+    }
+
+
+@tool
+def get_chat_for_claim(claim_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
+    """Get the WhatsApp chat a claim came in on, each message either way, in order."""
+    chat = app_api.get_chat_for_claim(sign_in_of(runtime), claim_id)
+    messages = [as_the_model_reads(message) for message in chat["messages"]]
+    return as_json(chat | {"messages": messages})
 
 
 @tool
@@ -183,7 +224,14 @@ def send_back_claim(
     return as_json(app_api.send_back_claim(sign_in_of(runtime), claim_id, note))
 
 
-CLAIM_TOOLS: list[BaseTool] = [list_claims, get_claim, list_steps, what_needs_a_handler]
+CLAIM_TOOLS: list[BaseTool] = [
+    list_claims,
+    get_claim,
+    list_steps,
+    what_needs_a_handler,
+    count_whatsapp_claims,
+    get_chat_for_claim,
+]
 CUSTOMER_TOOLS: list[BaseTool] = [find_customers, get_customer, get_policy]
 WORK_TOOLS: list[BaseTool] = [
     get_latest_dispatch,

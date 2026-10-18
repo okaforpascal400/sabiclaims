@@ -1,7 +1,8 @@
 import { useCallback } from "react";
 import { Link, useParams } from "react-router";
 import { api, type Claim } from "../api";
-import { ResubmittedChip, StatusChip } from "../components/Chips";
+import { ChatView } from "../components/ChatView";
+import { ResubmittedChip, StatusChip, WhatsAppChip } from "../components/Chips";
 import { ContextUsed } from "../components/ContextUsed";
 import { DecisionPanel } from "../components/DecisionPanel";
 import { StateMessage } from "../components/StateMessage";
@@ -48,6 +49,7 @@ export function ClaimPage() {
         status={
           <>
             <StatusChip status={claim.status} />
+            {claim.source === "whatsapp" && <WhatsAppChip />}
             {claim.resubmitted_by_customer && <ResubmittedChip />}
           </>
         }
@@ -70,6 +72,9 @@ export function ClaimPage() {
           <ClaimDetails claim={claim} />
           <ItemsPanel claim={claim} />
           <DocumentsPanel claim={claim} />
+          {claim.source === "whatsapp" && (
+            <ChatPanel claimId={claim.claim_id} />
+          )}
           <PolicyPanel policyId={claim.policy_id} />
           <HistoryPanel customerId={claim.customer_id} />
           <ContextUsed steps={steps.data} />
@@ -114,6 +119,19 @@ function ClaimDetails({ claim }: Readonly<{ claim: Claim }>) {
       </dl>
       <h3>The customer's story</h3>
       <p className="story">{claim.story}</p>
+    </section>
+  );
+}
+
+// The WhatsApp chat a claim came in on, as the customer and the intake agent
+// wrote it.
+function ChatPanel({ claimId }: Readonly<{ claimId: string }>) {
+  const load = useCallback(() => api.getChatForClaim(claimId), [claimId]);
+  const { data: chat, error } = useLoad(load, REFRESH_MS);
+  return (
+    <section className="panel" aria-labelledby="chat-title">
+      <h2 id="chat-title">WhatsApp chat</h2>
+      {chat ? <ChatView chat={chat} /> : <StateMessage error={error} />}
     </section>
   );
 }

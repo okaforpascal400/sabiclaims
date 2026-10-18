@@ -353,9 +353,13 @@ def submit(db: Connection, chat: RowMapping) -> str:
 def chat_status(db: Connection, chat: RowMapping) -> ChatStatus:
     """Where a chat stands: confirming until its customer is, then as its newest
     draft stands."""
+    return status_of(chat, latest_draft(db, chat["chat_id"]))
+
+
+def status_of(chat: RowMapping, draft: RowMapping | None) -> ChatStatus:
+    """Where a chat stands, given its newest draft, if any."""
     if chat["customer_id"] is None:
         return ChatStatus.CONFIRMING
-    draft = latest_draft(db, chat["chat_id"])
     if draft is None:
         return ChatStatus.COLLECTING
     return {

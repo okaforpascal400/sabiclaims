@@ -1,10 +1,18 @@
 import { freshAccessToken } from "./auth";
-import { post, request, send } from "./connection";
+import type {
+  Chat,
+  ChatLine,
+  SimulatedMedia,
+  SimulatorCustomer,
+  WhatsAppMode,
+} from "./chat";
+import { post, request, requestFile, send } from "./connection";
 import type {
   ConfirmationAnswer,
   Conversation,
   ConversationSummary,
 } from "./conversation";
+import type { SettingsPage, SettingsValues } from "./settings";
 import type { Source } from "./sources";
 
 export const statuses = [
@@ -17,6 +25,8 @@ export const statuses = [
 ] as const;
 export type Status = (typeof statuses)[number];
 export type DecisionKind = "approve" | "decline" | "refer";
+// Where a claim came from: the queue's own data, or a chat on WhatsApp.
+export type ClaimSource = "queue" | "whatsapp";
 export type StepKind =
   | "screening"
   | "tool_call"
@@ -135,6 +145,9 @@ export interface Claim {
   sent_back_decisions: SentBackDecision[];
   // The customer answered a referral with a document on WhatsApp.
   resubmitted_by_customer: boolean;
+  source: ClaimSource;
+  // The WhatsApp chat it came from, if any.
+  chat_id: string | null;
 }
 
 export interface Policy {
@@ -341,44 +354,6 @@ export interface Configuration {
   versions: VersionSummary[];
 }
 
-// A setting for each measure the rule compares: accuracy and the grade as
-// differences, cost and time per claim as fractions of the old value.
-export interface MeasureSettings {
-  accuracy: number;
-  grade: number;
-  cost_per_claim: number;
-  seconds_per_claim: number;
-}
-
-export interface SettingsValues {
-  approval_limit: number;
-  objectives: { accuracy: number; grade: number };
-  noise: MeasureSettings;
-  tolerance: MeasureSettings;
-  spending_limit: number;
-  agents: number;
-}
-
-export interface Settings extends SettingsValues {
-  number: number;
-  changed_by: string | null;
-  changed_at: string;
-}
-
-export interface ModelAllowed {
-  model: string;
-  reasoning_efforts: string[];
-  // US dollars per million tokens.
-  input_price: number;
-  output_price: number;
-}
-
-export interface SettingsPage {
-  current: Settings;
-  changes: Settings[];
-  models_allowed: ModelAllowed[];
-}
-
 export type RoundStatus = "open" | "finished" | "stopped";
 export type RoundStage =
   | "first_evaluations"
@@ -498,6 +473,10 @@ const roundPath = (roundId: string) =>
   `${ROUNDS}/${encodeURIComponent(roundId)}`;
 const proposalPath = (roundId: string, proposalId: string) =>
   `${roundPath(roundId)}/proposals/${encodeURIComponent(proposalId)}`;
+const WHATSAPP = "/api/whatsapp";
+const chatPath = (chatId: string) =>
+  `${WHATSAPP}/chats/${encodeURIComponent(chatId)}`;
+const SIMULATOR = "/api/simulator";
 const CONVERSATIONS = "/api/copilot/conversations";
 const conversationPath = (conversationId: string) =>
   `${CONVERSATIONS}/${encodeURIComponent(conversationId)}`;
@@ -570,4 +549,24 @@ export const api = {
       turn_id: turnId,
       answer,
     }),
+  getWhatsAppMode: () => request<WhatsAppMode>(`${WHATSAPP}/mode`),
+  listChats: () => request<ChatLine[]>(`${WHATSAPP}/chats`),
+  getChat: (chatId: string) => request<Chat>(chatPath(chatId)),
+  getChatForClaim: (claimId: string) =>
+    request<Chat>(`${claimPath(claimId)}/chat`),
+  getChatMedia: (chatId: string, messageId: number) =>
+    requestFile(`${chatPath(chatId)}/messages/${String(messageId)}/media`),
+  listSimulatorCustomers: () =>
+    request<SimulatorCustomer[]>(`${SIMULATOR}/customers`),
+  listSimulatorPhotos: () => request<string[]>(`${SIMULATOR}/photos`),
+  getSimulatorPhoto: (name: string) =>
+    requestFile(`${SIMULATOR}/photos/${encodeURIComponent(name)}`),
+  getSimulatorChat: (number: string) =>
+    request<Chat>(`${SIMULATOR}/chats/${encodeURIComponent(number)}`),
+  sendSimulatedText: (number: string, text: string) =>
+    post<Chat>(`${SIMULATOR}/messages`, { number, text }),
+  sendSimulatedMedia: (media: SimulatedMedia) =>
+    post<Chat>(`${SIMULATOR}/media`, media),
+  pressSimulatedButton: (number: string, button: string) =>
+    post<Chat>(`${SIMULATOR}/buttons`, { number, button }),
 };

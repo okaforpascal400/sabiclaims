@@ -8,12 +8,12 @@ import type {
   Handler,
   Policy,
   PreviousClaim,
-  Settings,
-  SettingsPage,
 } from "./api";
+import type { Settings, SettingsPage } from "./settings";
 
-// Stands in for the backend: answers "METHOD /path" with the JSON given, or
-// with the status and detail given as an error, and a 404 for anything else.
+// Stands in for the backend: answers "METHOD /path" with the JSON or the file
+// given, or with the status and detail given as an error, and a 404 for
+// anything else.
 export type Routes = Record<string, unknown>;
 
 export class Refusal {
@@ -79,6 +79,7 @@ export function stubApi(routes: Routes) {
   const signedIn: Routes = {
     "GET /api/me": dana,
     "GET /api/settings": settings,
+    "GET /api/whatsapp/mode": { simulator: true },
   };
   const fetchMock = vi.fn((path: string, init?: RequestInit) => {
     const answer = { ...signedIn, ...routes }[
@@ -92,6 +93,13 @@ export function stubApi(routes: Routes) {
       return Promise.resolve(
         Response.json({ detail: answer.detail }, { status: answer.status }),
       );
+    if (answer instanceof Blob)
+      return answer
+        .arrayBuffer()
+        .then(
+          (bytes) =>
+            new Response(bytes, { headers: { "Content-Type": answer.type } }),
+        );
     return Promise.resolve(Response.json(answer));
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -162,6 +170,8 @@ export const claim: Claim = {
   payment: null,
   sent_back_decisions: [],
   resubmitted_by_customer: false,
+  source: "queue",
+  chat_id: null,
 };
 
 export const summary: ClaimSummary = {

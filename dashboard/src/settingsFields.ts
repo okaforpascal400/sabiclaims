@@ -1,6 +1,6 @@
 import { MOST_AGENTS } from "./components/AgentsChoice";
-import type { Settings, SettingsValues } from "./api";
 import { grade, money } from "./format";
+import type { Settings, SettingsValues } from "./settings";
 
 // How the Settings page shows each setting: its group, its label, its unit and
 // its limits. Accuracy and the fractions of cost and time are kept from 0 to 1

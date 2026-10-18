@@ -13,9 +13,13 @@ export const IMPROVEMENT = "/improvement";
 export const RECIPE_PAGE = `${IMPROVEMENT}/recipes/:number`;
 export const CLAIM_PAGE = "/claims/:claimId";
 export const EVALUATION_PAGE = `${SCOREBOARD}/:runId`;
+export const WHATSAPP = "/whatsapp";
+export const CHAT_PAGE = `${WHATSAPP}/chats/:chatId`;
+export const SIMULATOR = `${WHATSAPP}/simulator`;
 
 export const claimPage = (claimId: string) =>
   generatePath(CLAIM_PAGE, { claimId });
+export const chatPage = (chatId: string) => generatePath(CHAT_PAGE, { chatId });
 export const evaluationPage = (runId: string) =>
   generatePath(EVALUATION_PAGE, { runId });
 export const versionPage = (number: number) =>

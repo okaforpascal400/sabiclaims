@@ -6,7 +6,6 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { SettingsPage } from "./api";
 import {
   wholeText,
   Refusal,
@@ -17,6 +16,7 @@ import {
   settings,
   stubApi,
 } from "./testing";
+import type { SettingsPage } from "./settings";
 
 afterEach(() => {
   cleanup();

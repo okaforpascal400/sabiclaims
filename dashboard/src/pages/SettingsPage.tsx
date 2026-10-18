@@ -1,11 +1,6 @@
 import { Monitor, Moon, Save, Sun, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
-import {
-  api,
-  type ModelAllowed,
-  type Settings,
-  type SettingsPage as SettingsData,
-} from "../api";
+import { api } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FormError } from "../components/FormError";
 import { NotAllowed } from "../components/NotAllowed";
@@ -24,6 +19,11 @@ import {
   shown,
   valuesOf,
 } from "../settingsFields";
+import type {
+  ModelAllowed,
+  Settings,
+  SettingsPage as SettingsData,
+} from "../settings";
 import { type Appearance, chooseAppearance, savedAppearance } from "../theme";
 import { useAction } from "../useAction";
 import { useLoad } from "../useLoad";

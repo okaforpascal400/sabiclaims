@@ -3,6 +3,7 @@ uses, each taking the handler's sign-in first and sending it, never the agent's
 key, and the app's refusal, which each raises. It has no way to the handlers'
 decisions on the labeled sets, the rounds or anything only the agent may do."""
 
+from datetime import date
 from typing import Any, Literal, TypedDict
 
 from agent import connection
@@ -141,3 +142,12 @@ def sign_off_claim(sign_in: str, claim_id: str) -> dict[str, Any]:
 
 def count_payouts_over_limit(sign_in: str) -> dict[str, Any]:
     return call_as(sign_in, "GET", "/payouts/over-limit")
+
+
+def count_whatsapp_claims(sign_in: str, since: date) -> dict[str, Any]:
+    params = {"since": since.isoformat()}
+    return call_as(sign_in, "GET", "/whatsapp/claims/count", params=params)
+
+
+def get_chat_for_claim(sign_in: str, claim_id: str) -> dict[str, Any]:
+    return call_as(sign_in, "GET", f"/claims/{claim_id}/chat")

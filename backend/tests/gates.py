@@ -156,6 +156,16 @@ HANDLER_OPERATIONS = {
         "/api/simulator/buttons",
         {"number": "+1 615 555 0169", "button": "Submit claim"},
     ),
+    "get_whatsapp_mode": ("GET", "/api/whatsapp/mode", None),
+    "list_chats": ("GET", "/api/whatsapp/chats", None),
+    "get_chat": ("GET", "/api/whatsapp/chats/chat-1", None),
+    "get_chat_media": ("GET", "/api/whatsapp/chats/chat-1/messages/1/media", None),
+    "get_chat_for_claim": ("GET", "/api/claims/CLM-1002/chat", None),
+    "count_whatsapp_claims": (
+        "GET",
+        "/api/whatsapp/claims/count?since=2026-10-12",
+        None,
+    ),
 }
 
 INTAKE_CHAT = "/api/intake/chats/chat-1"

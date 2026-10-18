@@ -12,6 +12,24 @@ export async function request<T>(
   init: RequestInit = {},
   signIn: () => Promise<string | undefined> = accessToken,
 ): Promise<T> {
+  const response = await answered(path, init, signIn);
+  return (await response.json()) as T;
+}
+
+// Gets a file, such as a photo a customer sent, with the handler's sign-in,
+// which an image on the page can't send itself.
+export async function requestFile(path: string): Promise<Blob> {
+  const response = await answered(path, {}, accessToken);
+  return response.blob();
+}
+
+// The backend's answer to a request sent with the sign-in, or its refusal,
+// thrown.
+async function answered(
+  path: string,
+  init: RequestInit,
+  signIn: () => Promise<string | undefined>,
+): Promise<Response> {
   const token = await signIn();
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -22,7 +40,7 @@ export async function request<T>(
     };
     throw new ApiError(response.status, reasonFor(body.detail));
   }
-  return (await response.json()) as T;
+  return response;
 }
 
 export function send<T>(

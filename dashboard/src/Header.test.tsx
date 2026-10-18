@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderAt, stubApi } from "./testing";
 
@@ -18,12 +24,17 @@ it("shows the handler's initials, and keeps Settings and Sign out in their menu"
   const who = within(await screen.findByLabelText("Signed in"));
   const avatar = who.getByRole("button", { name: "Account" });
   const nav = within(screen.getByRole("navigation", { name: "Main" }));
-  expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
-    "Queue",
-    "Scoreboard",
-    "Improvement",
-    "Configuration",
-  ]);
+  // The Simulator joins once the backend says WhatsApp isn't set up.
+  await waitFor(() => {
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Queue",
+      "WhatsApp",
+      "Simulator",
+      "Scoreboard",
+      "Improvement",
+      "Configuration",
+    ]);
+  });
   expect(avatar.textContent).toBe("DW");
   expect(avatar.getAttribute("aria-expanded")).toBe("false");
   expect(who.queryByRole("link", { name: "Settings" })).toBeNull();

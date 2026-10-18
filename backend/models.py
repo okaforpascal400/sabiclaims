@@ -1391,7 +1391,37 @@ class ChatView(BaseModel):
     customer_name: str | None = Field(description="Once the chat is confirmed")
     status: ChatStatus
     simulated: bool
+    claim_id: str | None = Field(description="The claim its newest draft became")
     messages: list[ChatMessage]
+
+
+class ChatLine(BaseModel):
+    """A chat in the WhatsApp page's list."""
+
+    chat_id: str
+    phone: str
+    customer_name: str | None = Field(description="Once the chat is confirmed")
+    status: ChatStatus
+    simulated: bool
+    summary: str | None = Field(description="Its newest draft's one line, if any")
+    claim_id: str | None = Field(description="The claim its newest draft became")
+    customer_wrote_at: str | None
+
+
+class WhatsAppClaims(BaseModel):
+    """The claims that came in on WhatsApp since a day, outside any evaluation."""
+
+    since: date
+    count: int
+    claim_ids: list[str]
+
+
+class WhatsAppMode(BaseModel):
+    """Whether WhatsApp is set up, or the phone simulator is on in its place."""
+
+    simulator: bool = Field(
+        description="The phone simulator is on, as no WhatsApp settings are set"
+    )
 
 
 class IntakeMessage(BaseModel):

@@ -249,6 +249,26 @@ def test_an_unreadable_photo_is_asked_for_again_and_a_readable_one_attached(chat
     ]
 
 
+def test_a_flagged_caption_is_marked_and_never_reaches_the_model(chat):
+    chat.conversation = stub("Thanks.", "Got it.")
+    chat.reader = stub(reading(name="Hotel receipt", type="receipt", content=HOTEL))
+    chat.confirm()
+    chat.work()
+    chat.send(PHOTO, "image/jpeg", caption=FLAG_ME)
+    chat.work()
+    told = " ".join(str(m.content) for m in chat.conversation.prompts[1])
+    assert FLAG_ME not in told
+    assert HOTEL in told
+    with engine().begin() as db:
+        [screening] = db.execute(
+            select(chat_messages.c.screening).where(
+                chat_messages.c.chat_id == chat.chat_id,
+                chat_messages.c.kind == "photo",
+            )
+        ).scalars()
+    assert screening["instructions_found"] is True
+
+
 def test_a_photo_reaches_the_reader_as_an_image(chat):
     chat.conversation = stub("Thanks.", "Got it.")
     chat.reader = stub(reading(name="Hotel receipt", type="receipt", content=HOTEL))

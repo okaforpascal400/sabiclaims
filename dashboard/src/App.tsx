@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router";
 import { PageFrame } from "./components/PageFrame";
 import { RequireHandler } from "./components/RequireHandler";
 import { StateMessage } from "./components/StateMessage";
+import { ChatPage } from "./pages/ChatPage";
 import { ClaimPage } from "./pages/ClaimPage";
 import { ConfigurationPage } from "./pages/ConfigurationPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
@@ -11,8 +12,11 @@ import { RecipePage } from "./pages/RecipePage";
 import { ScoreboardPage } from "./pages/ScoreboardPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignInPage } from "./pages/SignInPage";
+import { SimulatorPage } from "./pages/SimulatorPage";
 import { VersionPage } from "./pages/VersionPage";
+import { WhatsAppPage } from "./pages/WhatsAppPage";
 import {
+  CHAT_PAGE,
   CLAIM_PAGE,
   CONFIGURATION,
   EVALUATION_PAGE,
@@ -23,7 +27,9 @@ import {
   SCOREBOARD,
   SETTINGS,
   SIGN_IN,
+  SIMULATOR,
   VERSION_PAGE,
+  WHATSAPP,
 } from "./paths";
 
 export function App() {
@@ -41,6 +47,9 @@ export function App() {
       >
         <Route path={QUEUE} element={<QueuePage />} />
         <Route path={CLAIM_PAGE} element={<ClaimPage />} />
+        <Route path={WHATSAPP} element={<WhatsAppPage />} />
+        <Route path={CHAT_PAGE} element={<ChatPage />} />
+        <Route path={SIMULATOR} element={<SimulatorPage />} />
         <Route path={SCOREBOARD} element={<ScoreboardPage />} />
         <Route path={EVALUATION_PAGE} element={<EvaluationPage />} />
         <Route path={IMPROVEMENT} element={<ImprovementPage />} />

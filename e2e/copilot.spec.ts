@@ -61,6 +61,7 @@ test("on a narrow window the sidebar opens over the page, below the header, and 
 }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await page.goto("/");
+  await expect(sidebar(page)).toBeVisible();
   const main = await boxOf(page.getByRole("main"));
   const header = await boxOf(page.getByRole("banner"));
   const copilot = await boxOf(sidebar(page));

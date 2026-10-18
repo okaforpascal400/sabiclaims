@@ -103,6 +103,7 @@ from backend.sent_back import keep, sent_back_of
 from backend.simulator import router as simulator
 from backend.views import to_claim, to_summary
 from backend.webhook import router as webhook
+from backend.whatsapp_views import router as whatsapp_views
 
 ATTEMPTS = 2
 NOT_APPROVED = "Claim {claim_id} has not been approved"
@@ -141,6 +142,7 @@ app.include_router(customers_router)
 app.include_router(intake)
 app.include_router(webhook)
 app.include_router(simulator)
+app.include_router(whatsapp_views)
 
 SignsOffOverTheLimit = Annotated[Handler, Depends(senior("sign this off"))]
 SendsBack = Annotated[Handler, Depends(senior("send this back"))]
