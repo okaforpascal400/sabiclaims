@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { type ChatLine } from "../chat";
 import { ChatStatusChip, SimulatedChip } from "../components/Chips";
 import { ClaimLink } from "../components/ClaimLink";
+import { IntakeEvaluations } from "../components/IntakeEvaluations";
 import { PageHeader } from "../components/PageHeader";
 import { StateMessage } from "../components/StateMessage";
 import { chatName, dateTime } from "../format";
@@ -10,7 +11,8 @@ import { REFRESH_MS, useLoad } from "../useLoad";
 import { api } from "../api";
 
 // The chats with our customers on WhatsApp, the latest written first: who, where
-// each stands, the draft or the claim it became, and when they last wrote.
+// each stands, the draft or the claim it became, and when they last wrote; then
+// the intake evaluations.
 export function WhatsAppPage() {
   const { data: chats, error } = useLoad(api.listChats, REFRESH_MS);
   return (
@@ -45,6 +47,7 @@ export function WhatsAppPage() {
           </div>
         )}
       </section>
+      <IntakeEvaluations />
     </>
   );
 }

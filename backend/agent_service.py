@@ -73,6 +73,11 @@ def take_message(chat_id: str, turn_id: str) -> None:
     ask({"operation": "take_message", "chat_id": chat_id, "turn_id": turn_id})
 
 
+def work_intake_evaluation(evaluation_id: str) -> None:
+    """Ask the agent to play an intake evaluation's scenarios to the intake agent."""
+    ask({"operation": "work_intake_evaluation", "evaluation_id": evaluation_id})
+
+
 def answer_summary(chat_id: str, turn_id: str) -> None:
     """Ask the agent to carry a chat on from its summary with the customer's answer,
     which it reads from the turn."""

@@ -15,6 +15,7 @@ from backend.chats import (
     BIRTH_DATE_GIVEN,
     REFUSAL,
     Identity,
+    Scenario,
     answer_birth_date,
     ask_for_birth_date,
     chat_for,
@@ -121,13 +122,13 @@ def receive(
     number: str,
     incoming: Incoming,
     simulated: bool,
-    evaluation_id: str | None = None,
+    scenario: Scenario | None = None,
 ) -> str:
     """Take a customer's message from a number, once, and return its chat's id. A
     confirmed chat's message, and the messages kept from before it was confirmed,
     go to the intake agent in a turn, now or after the one working."""
     stale_drafts.close_stale_drafts(db)
-    chat = chat_for(db, number, simulated, evaluation_id)
+    chat = chat_for(db, number, simulated, scenario)
     if seen(db, incoming.meta_id):
         return chat["chat_id"]
     db.execute(

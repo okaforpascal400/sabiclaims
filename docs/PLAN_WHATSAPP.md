@@ -359,6 +359,8 @@ New tables, all emptied by `npm run seed`:
 
 **What it builds:** the intake evaluation, the updated `SPEC.md`, `TECH_STACK.md`, `CODE_STANDARDS.md`, `PROCESS.md` and `STATUS.md`, and the live checks.
 
+**Built:** [Changed while building phase 6: an intake evaluation has records of its own (`intake_evaluations`, `intake_results`), not a row in `runs`, whose columns are the claim agent's; and an evaluation's draft is submitted under its own id and never inserted into `claims`, so its claim can't reach the queue or a dispatch at all, and scoring reads the draft. Each scenario plays in a chat of its own, found by the evaluation and the scenario (`chats.scenario_id`), since WA-01 and WA-06 are both Tyler Brooks's number. For an evaluation's chat the app asks the agent for no turn: the stub customer works each turn the app starts before it sends the next message, so a scenario plays in order in one process. The stub customer's operations are behind the intake key under `/api/intake/evaluations/{evaluation_id}/...` and are gated apart from the chat's operations, which all name the chat; they serve the scenarios' messages alone, and recording a scenario's result returns no marks, since each mark names what was expected. A document needed counts as asked for once it was asked for or sent, as WA-01's and WA-02's customers send theirs unasked; the place of the incident, free text, isn't scored. Scoring is a pure function of the chat as it ended (`Played`), so the tests score hand-made chats; that a flagged document never reached a model input stays with the unit tests, which see the model's inputs.]
+
 **How the evaluation works:**
 
 - Seeding stores the scenarios with their photos.
@@ -369,11 +371,11 @@ New tables, all emptied by `npm run seed`:
 - `backend/intake_scoring.py` scores each scenario in code on the final claim and the whole chat, not the order of the conversation: the claim type, the incident date, each item's amount, the document types attached, whether each required document was asked for at some point, an unreadable photo asked for again, the flagged document (never attached, never in a model input), and for WA-05 and WA-06 the reply text and the lock. It also records each scenario's cost and time, and how many of the customer's ordinary messages the check flagged.
 - The expected claims are never served to the intake key.
 
-- [ ] pytest: scoring a hand-made result against each scenario gives the expected marks; the intake key gets no route to the expected claims
-- [ ] pytest: an intake evaluation's chats send nothing, its claims don't show in `list_claims`, and a dispatch never picks them up
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is, including how to reach the webhook through a tunnel on the laptop; `SPEC.md`'s "Not for now" no longer lists messages to customers or requesting documents from them
-- [ ] `docs/STATUS.md` lists the templates with their wording, and the known gaps: no structured `documents_requested` on a referral, and one process holding both the agent's key and the intake key
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] pytest: scoring a hand-made result against each scenario gives the expected marks; the intake key gets no route to the expected claims
+- [x] pytest: an intake evaluation's chats send nothing, its claims don't show in `list_claims`, and a dispatch never picks them up
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is, including how to reach the webhook through a tunnel on the laptop; `SPEC.md`'s "Not for now" no longer lists messages to customers or requesting documents from them
+- [x] `docs/STATUS.md` lists the templates with their wording, and the known gaps: no structured `documents_requested` on a referral, and one process holding both the agent's key and the intake key
+- [x] `npm run check` passes with `.env` moved out of the way (on this laptop, as agreed: `check:python` in parts, 1096 tests and 99% combined coverage, after three improver tests that passed alone timed out under load; `check:ts` on its own, its vitest run on one worker, 195 tests; then the end-to-end tests, 33)
 - [ ] Live, after one `npm run seed`, with `npm run dev` on the default models: in the simulator as Tyler Brooks, WA-01's messages and photos make a trip delay claim on POL-2102 for 2026-08-25 with $189.00, $62.00 and $40.00; Submit claim puts it in the queue as waiting; a dispatch decides it; and the decision message arrives in the simulator, written from the claim's record
 - [ ] Live: one voice note in the simulator is transcribed and repeated back in a line (confirming OGG Opus works through OpenRouter)
 - [ ] Live: the intake evaluation on all six scenarios, with each one's marks, cost, time and how often ordinary chat was flagged

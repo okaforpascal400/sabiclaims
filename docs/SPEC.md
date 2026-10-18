@@ -63,6 +63,7 @@ The claim agent's instructions, model and reasoning effort make up one configura
 - What the agent is doing on a claim while it works, step by step, starting with the security check: each tool it calls, each lookup in the context layer with where it came from, each search of the memory and each save to it, each refusal, standing out from the other steps, and any attempt that failed. A panel lists everything it looked up, once each, grouped by the file it came from with that file's source, and the decision shows the whole record with the calculation line by line.
 - The claim agent's configuration: every version, what it changed from the one before, why, who proposed and approved it, and its held-out scores.
 - The improvement rounds as they happen: where a round has got to, a proposal waiting with its change shown as a diff, the rounds so far with the held-out scores before and after, the verdict and why, who approved or rejected what and when, and the cost, a chart of each version tried, and the recipe's versions.
+- The WhatsApp chats: who, where each stands (confirming identity, collecting, waiting for the customer to submit, submitted or closed), the draft or the claim, and when they last wrote; each chat with every message, each photo beside the document read from it, each transcript, each flagged item marked and each template; a claim that came in on WhatsApp saying so, with its chat beside it; the intake evaluations with each scenario's marks; and, while WhatsApp isn't set up, the phone simulator, where a handler plays one of our customers.
 - The platform's settings: the approval limit, our objectives, the noise and tolerance, the spending limit for each round and the claim agents at once in its evaluations, with who changed them and when, and the models the claim agent may use.
 
 ## The success criteria we agreed
@@ -84,11 +85,27 @@ The UnderCover Copilot is an agent for our handlers, in a sidebar on every page 
 - Asked whether we're meeting the success criteria, it runs an evaluation of the whole held-out set and answers with a table of the three criteria, their targets and figures and whether each is met, and one line on all three, every figure worked out in code from our records.
 - Each step it takes shows as a card in the sidebar as it happens. Conversations are kept, each its handler's alone, so a handler picks one up later, a waiting sign-off included.
 - With its memory on, it remembers each handler's preferences and the facts they tell it, apart from the agent's memory of customers.
+- It says how many claims came in on WhatsApp this week, from Monday, and shows the WhatsApp chat a claim came in on, never reading the words of a message our check flagged.
+
+## Claims on WhatsApp
+
+Customers make a claim on WhatsApp, the way they'd explain it to a friend, with the UnderCover Intake Agent, as `docs/WHATSAPP.md` asks:
+
+- Customers message our claims number. Our app receives their messages through Meta's WhatsApp Cloud API on a webhook of its own, checking every request's signature before it reads it, handling each message once however many times Meta delivers it, and answering Meta at once. Without the WhatsApp settings, the phone simulator takes the same path, so the whole flow runs on the laptop and in the tests with no Meta account.
+- Everyone is asked for their date of birth first, which our app checks in code against the customer whose phone number matches. Three wrong answers lock the chat for 24 hours. A number we don't know and a wrong date get the same answer, which never says whether a name, a number or a policy exists, and a stranger's messages never reach a model.
+- Once a chat is confirmed, the intake agent works for that customer alone, with a key of its own, `UNDERCOVER_INTAKE_KEY`: every call names the chat, our app gives it only that customer's records, and it can't record a decision, pay or sign off. It collects: it never decides, never promises an outcome or an amount, and never says what the wording means for a claim.
+- It asks which trip the claim is for, finds out what happened and from that the kind of claim, the date, the place and each item with its amount, and asks for the documents the claims manual's section 5 lists, looked up through the context layer. A document the customer says they don't have goes in missing, for the claim agent to refer.
+- Each photo or PDF is read in code into a document the claim agent reads: a name, a type and its content. A photo that can't be read is asked for again, never guessed. Voice notes are transcribed and repeated back in a line. The amounts the customer states and the amounts their documents show are kept apart, asked about once when they disagree and both recorded. Our check for hidden instructions runs on every message, document, caption and transcript before the intake agent's model sees it, and an item it flags is kept, marked and never shown to the model.
+- When the claim is complete, or the customer has nothing more, the customer gets a summary written in code from the draft, with Submit claim and Change something. Only Submit claim puts the claim in our queue, as an ordinary waiting claim from `whatsapp`, with the chat's id and its photos, which the claim agent works like any other. A customer can stop and come back; a draft left for 30 days is closed and the customer told.
+- When a WhatsApp claim is decided, paid, held for sign-off or referred, our app tells the customer, in code from the claim's record, following the claims manual's section 12: the decision and amount first, the calculation line by line when the payout is less than the amount claimed, the section and reason for a decline, and for a referral what the handler needs. Outside WhatsApp's 24-hour window each update goes as its approved template. No message names another customer, quotes a medical detail to anyone else, or includes a date of birth or an address.
+- A customer answers a referral by sending the document in the same chat. The document is attached to the claim, which goes back to the queue as waiting, marked as resubmitted by the customer with their note, and the next dispatch works it afresh, starting with their note and the document.
+- An intake evaluation plays the scripted customers in `data/whatsapp/scenarios.json` to the intake agent, in chats of its own that send nothing and whose claims never enter the queue, and scores each in code: the claim's policy, kind and incident date, each item's amount, the documents attached and flagged, whether each document needed was asked for or sent, the photo that couldn't be read asked for again, and what the replies said. It records each scenario's cost and time, and how often the check flagged ordinary chat.
 
 ## Rules
 
 - Our handlers sign in with their email and password. Every page needs a signed-in handler, and the system checks the handler on every action they take.
 - The agent identifies itself with an API key on every request it makes to our systems. What only the agent does needs the key, what only handlers do needs a signed-in handler, and the key never stands in for a handler.
+- The intake side has a key of its own, which opens only the intake agent's operations on a confirmed chat and the intake evaluation's, and the agent's key and a handler's sign-in open none of them.
 - A payout over the approval limit, $1,000 to start with and a setting, needs a sign-off from a handler who can sign off over it. The agent can approve such a claim, but the payment waits until that sign-off. The system refuses any payment over the limit, even if the agent tries to pay, and the sign-off itself pays the claim. Only such a handler can also send a held decision back to the agent, start or stop a round, approve or reject the improver's proposals or change a setting; anyone else is told what they can't do and why.
 - Decisions follow the policy wording and the claims manual. The wording comes first, and the manual says how to read it.
 - Every decision record meets claims manual section 14, and carries the manual's version (section 13).
@@ -98,16 +115,19 @@ The UnderCover Copilot is an agent for our handlers, in a sidebar on every page 
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` are for evaluations and stay out of the queue. Data governance's seven files in `context/` are the context layer: the data dictionary, the glossary, the plans, the claim rules, the reference data, the policy wording and the claims manual, each naming its source. Our systems load the plans and the two documents from there, and nobody but data governance changes them.
+Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual, and in `data/whatsapp/` the intake evaluation's scripted customers and their photos. The held-out claims in `data/evals/` are for evaluations and stay out of the queue. Data governance's seven files in `context/` are the context layer: the data dictionary, the glossary, the plans, the claim rules, the reference data, the policy wording and the claims manual, each naming its source. Our systems load the plans and the two documents from there, and nobody but data governance changes them.
 
 ## Not for now
 
 - No sign-up. Our handlers' accounts are set up for them.
 - Declining a held payout outright. A handler signs it off or sends it back to the agent.
-- No real payments.
-- No messages to customers.
+- No real payments, and no payments to a customer's bank account.
 - Memory in evaluations.
 - The Copilot streaming its answers word by word, stopping a turn partway, and sharing, renaming or deleting conversations.
 - The Copilot reading the agent's memory of customers, or changing settings, the configuration or improvement rounds; it says where on the dashboard to do those.
 - Langfuse tracing for the Copilot.
-- Masking personal fields for the agent, and requesting documents from customers.
+- Masking personal fields for the agent.
+- Fraud checks across claims.
+- Languages other than English.
+- Customers buying a policy on WhatsApp.
+- Keeping photos in Supabase Storage rather than our database.

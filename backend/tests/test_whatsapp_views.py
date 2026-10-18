@@ -4,7 +4,7 @@ WhatsApp since a day, and whether the phone simulator is on."""
 
 from datetime import UTC, date, datetime, timedelta
 
-from backend.chats import chat_for
+from backend.chats import Scenario, chat_for
 from backend.database import engine
 from backend.tests.intake_requests import TYLER
 from backend.tests.sign_in import signed_in
@@ -23,7 +23,7 @@ def test_the_chats_the_latest_written_first_without_an_evaluations(client, dashb
     chat_id = whatsapp_claim(client)
     simulate_text(dashboard, MAYA, "hello")
     with engine().begin() as db:
-        chat_for(db, "+1 303 555 0109", True, evaluation_id="run-1")
+        chat_for(db, "+1 303 555 0109", True, Scenario("intake-1", "WA-01"))
     maya, tyler = read(dashboard, "/api/whatsapp/chats").json()
     assert maya == {
         "chat_id": maya["chat_id"],

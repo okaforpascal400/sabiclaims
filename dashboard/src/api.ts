@@ -2,6 +2,7 @@ import { freshAccessToken } from "./auth";
 import type {
   Chat,
   ChatLine,
+  IntakeEvaluation,
   SimulatedMedia,
   SimulatorCustomer,
   WhatsAppMode,
@@ -477,6 +478,7 @@ const WHATSAPP = "/api/whatsapp";
 const chatPath = (chatId: string) =>
   `${WHATSAPP}/chats/${encodeURIComponent(chatId)}`;
 const SIMULATOR = "/api/simulator";
+const INTAKE_EVALUATIONS = "/api/intake-evaluations";
 const CONVERSATIONS = "/api/copilot/conversations";
 const conversationPath = (conversationId: string) =>
   `${CONVERSATIONS}/${encodeURIComponent(conversationId)}`;
@@ -569,4 +571,6 @@ export const api = {
     post<Chat>(`${SIMULATOR}/media`, media),
   pressSimulatedButton: (number: string, button: string) =>
     post<Chat>(`${SIMULATOR}/buttons`, { number, button }),
+  listIntakeEvaluations: () => request<IntakeEvaluation[]>(INTAKE_EVALUATIONS),
+  startIntakeEvaluation: () => post<IntakeEvaluation>(INTAKE_EVALUATIONS),
 };

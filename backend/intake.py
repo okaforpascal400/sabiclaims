@@ -48,6 +48,7 @@ from backend.models import (
     MyPolicy,
     NamedModel,
     ReplyRequest,
+    Status,
     Summary,
     SummaryButton,
     TakenInRequest,
@@ -78,14 +79,6 @@ def the_chat(chat_id: str, db: Database) -> RowMapping:
 
 
 Chat = Annotated[RowMapping, Depends(the_chat)]
-
-
-def claim_of(db: Connection, claim_id: str) -> MyClaim:
-    query = select(claims.c.record, claims.c.status).where(
-        claims.c.claim_id == claim_id
-    )
-    row = db.execute(query).mappings().one()
-    return MyClaim(**row["record"] | {"status": row["status"]})
 
 
 @router.get(CHAT, operation_id="get_intake_chat")
@@ -194,7 +187,7 @@ def show_summary(chat: Chat, db: Database) -> Summary:
 @router.post(DRAFT + "/submission", operation_id="submit_draft")
 def submit_draft(chat: Chat, db: Database) -> MyClaim:
     """Submit the draft whose summary the customer saw as a waiting claim."""
-    return claim_of(db, drafts.submit(db, chat))
+    return MyClaim(**drafts.submit(db, chat) | {"status": Status.WAITING})
 
 
 def turn_of(db: Connection, turn: RowMapping) -> IntakeTurn:

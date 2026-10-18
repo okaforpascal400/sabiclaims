@@ -134,7 +134,11 @@ def hand_on(db: Connection, chat_id: str) -> None:
     """Start a turn for the messages waiting in a chat, if one can start, and ask
     the agent to work it. When the agent doesn't take it, the turn fails and its
     messages wait for the next; either way the customer's message is kept, so the
-    refusal is logged rather than raised."""
+    refusal is logged rather than raised. An intake evaluation starts and works
+    its chats' turns itself, one after another, so none is asked for here."""
+    chat = db.execute(select(chats).where(chats.c.chat_id == chat_id)).mappings().one()
+    if chat["evaluation_id"] is not None:
+        return
     started = start_turn(db, chat_id)
     if started is None:
         return

@@ -489,8 +489,10 @@ chats = Table(
     Column("locked_until", Text),
     # A chat in the phone simulator, which sends nothing to Meta.
     Column("simulated", Boolean, nullable=False),
-    # The intake evaluation a chat belongs to, whose claims stay out of the queue.
+    # The intake evaluation a chat belongs to, whose claims stay out of the queue,
+    # and the scenario it plays there.
     Column("evaluation_id", Text),
+    Column("scenario_id", Text),
     Column("turns", Integer, nullable=False),
     Column("customer_wrote_at", Text),
     Column("created_at", Text, nullable=False),
@@ -604,6 +606,62 @@ LABELED_SETS = {
         held_out_claims, "evals/held_out_decisions.json"
     ),
 }
+
+# The intake evaluation's scripted customers, from data/whatsapp/scenarios.json:
+# the number each writes from, what each sends, and what a careful handler would
+# have made of the chat, which no route open to the intake key serves.
+intake_scenarios = Table(
+    "intake_scenarios",
+    metadata,
+    Column("scenario_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("number", Text, nullable=False),
+    Column("messages", JSON, nullable=False),
+    Column("expected", JSON, nullable=False),
+)
+# The photos the scripted customers send, from data/whatsapp/photos/.
+intake_photos = Table(
+    "intake_photos",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("content", LargeBinary, nullable=False),
+)
+intake_evaluations = Table(
+    "intake_evaluations",
+    metadata,
+    Column("evaluation_id", Text, primary_key=True),
+    Column("status", Text, nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
+    Column("stopped_because", Text),
+)
+# How the intake agent did on each scenario of an evaluation, scored in code.
+intake_results = Table(
+    "intake_results",
+    metadata,
+    Column(
+        "evaluation_id",
+        Text,
+        ForeignKey("intake_evaluations.evaluation_id"),
+        primary_key=True,
+    ),
+    Column(
+        "scenario_id",
+        Text,
+        ForeignKey("intake_scenarios.scenario_id"),
+        primary_key=True,
+    ),
+    Column("chat_id", Text, ForeignKey("chats.chat_id"), nullable=False),
+    Column("marks", JSON, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("seconds", Float, nullable=False),
+    # The customer's ordinary messages, their texts, that the check read and
+    # those it flagged.
+    Column("ordinary_checked", Integer, nullable=False),
+    Column("ordinary_flagged", Integer, nullable=False),
+    Column("finished_at", Text, nullable=False),
+)
 
 claim_view = (
     select(
@@ -802,12 +860,46 @@ def seed(db: Engine) -> dict[str, int]:
         connection.execute(insert(recipes).values(**FIRST_RECIPE, created_at=now()))
         connection.execute(insert(locks).values(name=AGENTS_WORK))
         labeled = seed_evaluations(connection)
+        scenarios = seed_intake_scenarios(connection)
     return {
         "claims": len(claim_rows),
         "policies": len(policy_rows),
         "customers": len(customer_rows),
         "handlers": len(handler_rows),
+        "intake scenarios": scenarios,
     } | labeled
+
+
+# What a scripted customer does, kept apart from what they should have got.
+PLAYED = ("scenario_id", "title", "tests", "from", "customer_id", "messages")
+
+
+def seed_intake_scenarios(connection: Connection) -> int:
+    """Store the intake evaluation's scenarios, each with what a careful handler
+    would have made of its chat, and the photos they send; count the scenarios."""
+    scenarios = load("whatsapp/scenarios.json")
+    connection.execute(
+        insert(intake_scenarios),
+        [
+            {
+                "scenario_id": scenario["scenario_id"],
+                "position": position,
+                "title": scenario["title"],
+                "number": scenario["from"],
+                "messages": scenario["messages"],
+                "expected": {
+                    key: value for key, value in scenario.items() if key not in PLAYED
+                },
+            }
+            for position, scenario in enumerate(scenarios)
+        ],
+    )
+    photos = sorted((DATA / "whatsapp" / "photos").glob("*.jpg"))
+    connection.execute(
+        insert(intake_photos),
+        [{"name": photo.name, "content": photo.read_bytes()} for photo in photos],
+    )
+    return len(scenarios)
 
 
 def seed_documents(connection: Connection) -> None:

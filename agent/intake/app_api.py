@@ -1,7 +1,9 @@
 """The UnderCover backend's API for the intake agent: one function for each operation
 it uses, each on one chat and sent with the intake side's key alone, never the
 agent's, and the app's refusal, which each raises. Every path names the chat, so
-it has no way to another customer's records."""
+it has no way to another customer's records; the intake evaluation's stub
+customer's paths name the evaluation instead, and serve no customer's records
+and nothing of what each scenario should have made."""
 
 from typing import Any, Literal, TypedDict
 
@@ -10,8 +12,10 @@ from agent.connection import call_as_intake
 
 # The app's refusal of a request, which each function raises.
 Refused = connection.Refused
-# A turn the intake agent is still working on, as the app records it.
+# A turn the intake agent is still working on, and a chat whose summary waits
+# for the customer, as the app records them.
 WORKING = "working"
+WAITING_TO_SUBMIT = "waiting_to_submit"
 Purpose = Literal["conversation", "reading", "transcribing", "screening"]
 
 
@@ -129,3 +133,41 @@ def attach_to_referred_claim(chat_id: str, message_id: int) -> dict[str, Any]:
 
 def submit_draft(chat_id: str) -> dict[str, Any]:
     return call_as_intake("POST", chat_path(chat_id, "/draft/submission"))
+
+
+def evaluation_path(evaluation_id: str, rest: str = "") -> str:
+    return f"/intake/evaluations/{evaluation_id}{rest}"
+
+
+class ScenarioMessage(TypedDict):
+    """A scripted customer's message: a text, a photo with any caption, or a press
+    of one of the summary's buttons."""
+
+    text: str | None
+    photo: str | None
+    button: str | None
+
+
+def get_intake_evaluation_work(evaluation_id: str) -> dict[str, Any]:
+    return call_as_intake("GET", evaluation_path(evaluation_id))
+
+
+def send_scenario_message(
+    evaluation_id: str, scenario_id: str, message: ScenarioMessage
+) -> dict[str, Any]:
+    path = evaluation_path(evaluation_id, f"/scenarios/{scenario_id}/messages")
+    return call_as_intake("POST", path, json=message)
+
+
+def record_scenario_result(evaluation_id: str, scenario_id: str) -> dict[str, Any]:
+    path = evaluation_path(evaluation_id, f"/scenarios/{scenario_id}/result")
+    return call_as_intake("POST", path)
+
+
+def finish_intake_evaluation(evaluation_id: str) -> dict[str, Any]:
+    return call_as_intake("POST", evaluation_path(evaluation_id, "/finish"))
+
+
+def fail_intake_evaluation(evaluation_id: str, reason: str) -> dict[str, Any]:
+    path = evaluation_path(evaluation_id, "/failure")
+    return call_as_intake("POST", path, json={"reason": reason})

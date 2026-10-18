@@ -2659,3 +2659,22 @@ fieldset.panel legend + * {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
+
+/* The intake evaluations, each set apart on the panel's inset color. */
+.intake-start {
+  margin: 12px 0 16px;
+}
+
+.intake-evaluation {
+  background: var(--inset);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.intake-evaluation + .intake-evaluation {
+  margin-top: 12px;
+}
+
+.intake-evaluation p {
+  margin: 0 0 8px;
+}

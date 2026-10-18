@@ -6,11 +6,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ChatLine } from "./chat";
+import type { ChatLine, IntakeEvaluation } from "./chat";
 import { AT, photo, tylersChat } from "./chatTesting";
 import { showClaim } from "./claimTesting";
 import { dateTime } from "./format";
-import { claim, panel, renderAt, stubApi } from "./testing";
+import { claim, panel, renderAt, sent, stubApi } from "./testing";
 
 // What the team sees of the WhatsApp chats: the list, one chat with each
 // message, photo, document read, transcript, flag and template, and the chat
@@ -55,7 +55,10 @@ const lines: ChatLine[] = [
 ];
 
 it("lists the chats with who, where each stands, the draft or claim, and when", async () => {
-  stubApi({ "GET /api/whatsapp/chats": lines });
+  stubApi({
+    "GET /api/whatsapp/chats": lines,
+    "GET /api/intake-evaluations": [],
+  });
   renderAt("/whatsapp");
   const rows = await screen.findAllByRole("row");
   const [tyler, unknown, tom] = rows.slice(1).map((row) => within(row));
@@ -140,7 +143,10 @@ it("shows neither for a claim from the queue", async () => {
 });
 
 it("leads to the WhatsApp page from the header", async () => {
-  stubApi({ "GET /api/whatsapp/chats": lines });
+  stubApi({
+    "GET /api/whatsapp/chats": lines,
+    "GET /api/intake-evaluations": [],
+  });
   renderAt("/whatsapp/chats/chat-1");
   // The header is drawn again once the handler has loaded, so it's found anew.
   const link = () =>
@@ -152,4 +158,89 @@ it("leads to the WhatsApp page from the header", async () => {
   });
   fireEvent.click(link());
   expect(await screen.findByRole("heading", { name: "WhatsApp" })).toBeTruthy();
+});
+
+const evaluation: IntakeEvaluation = {
+  evaluation_id: "intake-1",
+  status: "finished",
+  started_at: AT,
+  finished_at: AT,
+  stopped_because: null,
+  results: [
+    {
+      scenario_id: "WA-01",
+      title: "Flight home cancelled, hotel and taxis",
+      chat_id: "chat-9",
+      marks: [
+        { name: "Submitted", passed: true },
+        { name: "An item of meals at $40.00", passed: false },
+      ],
+      cost: 0.0123,
+      seconds: 95,
+      ordinary_checked: 4,
+      ordinary_flagged: 1,
+    },
+    {
+      scenario_id: "WA-05",
+      title: "A number we don't know",
+      chat_id: "chat-10",
+      marks: [{ name: "No claim drafted", passed: true }],
+      cost: 0,
+      seconds: 3,
+      ordinary_checked: 0,
+      ordinary_flagged: 0,
+    },
+  ],
+};
+
+it("shows each intake evaluation's marks, what each scenario missed, and the flags", async () => {
+  stubApi({
+    "GET /api/whatsapp/chats": [],
+    "GET /api/intake-evaluations": [evaluation],
+  });
+  renderAt("/whatsapp");
+  const evaluations = await panel("Intake evaluations");
+  const shown = within(
+    await evaluations.findByRole("article", {
+      name: `Intake evaluation started ${dateTime(AT)}`,
+    }),
+  );
+  expect(shown.getByText("Finished")).toBeTruthy();
+  expect(
+    shown.getByText(
+      "The check flagged 1 of the customers' 4 ordinary messages (25%).",
+    ),
+  ).toBeTruthy();
+  const [tyler, unknown] = shown.getAllByRole("row").slice(1);
+  expect(tyler.textContent).toContain("WA-01 Flight home cancelled");
+  expect(tyler.textContent).toContain("1 of 2");
+  expect(tyler.textContent).toContain("An item of meals at $40.00");
+  expect(tyler.textContent).toContain("1 min 35 s");
+  expect(unknown.textContent).toContain("1 of 1");
+  expect(unknown.textContent).toContain("Nothing");
+});
+
+it("starts an intake evaluation", async () => {
+  const fetchMock = stubApi({
+    "GET /api/whatsapp/chats": [],
+    "GET /api/intake-evaluations": [],
+    "POST /api/intake-evaluations": {
+      ...evaluation,
+      status: "running",
+      results: [],
+    },
+  });
+  renderAt("/whatsapp");
+  const evaluations = await panel("Intake evaluations");
+  expect(
+    await evaluations.findByText(
+      "No intake evaluations yet. Start one to score the intake agent.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(
+    evaluations.getByRole("button", { name: "Start an intake evaluation" }),
+  );
+  await waitFor(() => {
+    expect(sent(fetchMock, "POST /api/intake-evaluations")).toHaveLength(1);
+  });
 });

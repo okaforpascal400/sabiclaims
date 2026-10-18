@@ -40,6 +40,10 @@ CHANGE = "change"
 Start = Callable[[IntakeGraph, RunnableConfig], dict[str, Any] | Command]
 
 
+# The operation that works a turn on the customer's messages, as the app names it.
+TAKE_MESSAGE = "take_message"
+
+
 class NotThisTurn(Exception):
     """The turn the app asked for isn't one the intake agent will work, and why."""
 
@@ -175,6 +179,14 @@ def waits_for_an_answer(graph: IntakeGraph, config: RunnableConfig) -> bool:
     """Say whether the chat's graph is paused for the customer's answer to the
     summary."""
     return bool(graph.get_state(config).interrupts)
+
+
+def work_turn(turn: Turn, operation: str, saver: BaseCheckpointSaver[Any]) -> None:
+    """Work a turn as the operation the app started it for asks."""
+    if operation == TAKE_MESSAGE:
+        take_message(turn, saver)
+    else:
+        answer_summary(turn, saver)
 
 
 def answer_summary(turn: Turn, saver: BaseCheckpointSaver[Any]) -> None:

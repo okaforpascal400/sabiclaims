@@ -33,6 +33,7 @@ from agent.connection import INTAKE_KEY, Refused, api_key, intake_key
 from agent.console import show_reports
 from agent.handler_answer import SENT_BACK, answer_of
 from agent.harness import claim_graphs, paused
+from agent.intake import evaluation as intake_evaluation
 from agent.intake import turns as intake_turns
 from agent.work import (
     Workers,
@@ -90,6 +91,11 @@ class AnswerSummary(Operation):
     turn_id: str
 
 
+class WorkIntakeEvaluation(Operation):
+    operation: Literal["work_intake_evaluation"]
+    evaluation_id: str
+
+
 Payload = Annotated[
     Health
     | WorkRun
@@ -97,7 +103,8 @@ Payload = Annotated[
     | CarryRoundOn
     | ResumeClaim
     | TakeMessage
-    | AnswerSummary,
+    | AnswerSummary
+    | WorkIntakeEvaluation,
     Field(discriminator="operation"),
 ]
 PAYLOADS: TypeAdapter[Payload] = TypeAdapter(Payload)
@@ -207,12 +214,21 @@ def take_intake_turn(request: TakeMessage | AnswerSummary, workers: Workers) -> 
         turn = intake_turns.the_turn(request.chat_id, request.turn_id)
     except intake_turns.NotThisTurn as refusal:
         raise Refusal(str(refusal)) from refusal
-    work = (
-        intake_turns.take_message
-        if isinstance(request, TakeMessage)
-        else intake_turns.answer_summary
+    work = partial(intake_turns.work_turn, turn, request.operation, workers.saver)
+    in_background(app, "intake", work)
+
+
+def take_intake_evaluation(request: WorkIntakeEvaluation, workers: Workers) -> None:
+    """Play an intake evaluation the app started to the intake agent, refusing it
+    without the intake side's key."""
+    try:
+        intake_key()
+    except RuntimeError as missing:
+        raise Refusal(NO_INTAKE_KEY) from missing
+    play = partial(
+        intake_evaluation.work_intake_evaluation, request.evaluation_id, workers.saver
     )
-    in_background(app, "intake", partial(work, turn, workers.saver))
+    in_background(app, "intake evaluation", play)
 
 
 def start(request: Payload, workers: Workers) -> dict[str, Any]:
@@ -230,6 +246,8 @@ def start(request: Payload, workers: Workers) -> dict[str, Any]:
             resume_claim(request, workers)
         case TakeMessage() | AnswerSummary():
             take_intake_turn(request, workers)
+        case WorkIntakeEvaluation():
+            take_intake_evaluation(request, workers)
     return ACCEPTED
 
 

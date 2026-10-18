@@ -166,6 +166,8 @@ HANDLER_OPERATIONS = {
         "/api/whatsapp/claims/count?since=2026-10-12",
         None,
     ),
+    "start_intake_evaluation": ("POST", "/api/intake-evaluations", None),
+    "list_intake_evaluations": ("GET", "/api/intake-evaluations", None),
 }
 
 INTAKE_CHAT = "/api/intake/chats/chat-1"
@@ -244,5 +246,26 @@ INTAKE_OPERATIONS = {
             "output_tokens": 300,
             "cost": 0.0003,
         },
+    ),
+}
+
+INTAKE_EVALUATION = "/api/intake/evaluations/intake-1"
+INTAKE_SCENARIO = f"{INTAKE_EVALUATION}/scenarios/WA-01"
+
+# Every operation the intake evaluation's stub customer calls, with the intake
+# side's key, and a body it would accept.
+INTAKE_EVALUATION_OPERATIONS = {
+    "get_intake_evaluation_work": ("GET", INTAKE_EVALUATION, None),
+    "send_scenario_message": (
+        "POST",
+        f"{INTAKE_SCENARIO}/messages",
+        {"text": "Hello", "photo": None, "button": None},
+    ),
+    "record_scenario_result": ("POST", f"{INTAKE_SCENARIO}/result", None),
+    "finish_intake_evaluation": ("POST", f"{INTAKE_EVALUATION}/finish", None),
+    "fail_intake_evaluation": (
+        "POST",
+        f"{INTAKE_EVALUATION}/failure",
+        {"reason": "It broke"},
     ),
 }

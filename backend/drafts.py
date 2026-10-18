@@ -253,11 +253,11 @@ def intake_notes(draft: RowMapping) -> list[str]:
     ]
 
 
-def claim_record(db: Connection, draft: RowMapping) -> dict[str, Any]:
+def claim_record(draft: RowMapping, claim_id: str) -> dict[str, Any]:
     """A draft as a claim's record, in the shape of every other claim's."""
     items = [DraftItem.model_validate(item) for item in draft["items"]]
     return {
-        "claim_id": next_claim_id(db),
+        "claim_id": claim_id,
         "policy_id": draft["policy_id"],
         "customer_id": draft["customer_id"],
         "claim_type": draft["claim_type"],
@@ -306,11 +306,13 @@ def pressed_submit(db: Connection, chat_id: str) -> bool:
     )
 
 
-def submit(db: Connection, chat: RowMapping) -> str:
+def submit(db: Connection, chat: RowMapping) -> dict[str, Any]:
     """Submit a chat's draft, once its summary has been shown, as a waiting claim in
     our queue, from WhatsApp, with the chat's id, the intake agent's notes and the
-    documents the check flagged, and return its id. Of two submissions at once,
-    only the first moves the draft."""
+    documents the check flagged, and return its record. Of two submissions at
+    once, only the first moves the draft. An intake evaluation's draft is
+    submitted under its own id and never enters the queue, where the dispatcher
+    would find it: the evaluation scores the draft."""
     draft = latest_draft(db, chat["chat_id"])
     if draft is None or draft["status"] not in OPEN:
         raise HTTPException(409, NOTHING_TO_SUBMIT)
@@ -318,7 +320,9 @@ def submit(db: Connection, chat: RowMapping) -> str:
         raise HTTPException(409, NO_SUMMARY)
     if not pressed_submit(db, chat["chat_id"]):
         raise HTTPException(409, NOT_PRESSED)
-    record = claim_record(db, draft)
+    evaluated = chat["evaluation_id"] is not None
+    claim_id = draft["draft_id"] if evaluated else next_claim_id(db)
+    record = claim_record(draft, claim_id)
     moved = db.execute(
         update(drafts)
         .where(
@@ -333,6 +337,8 @@ def submit(db: Connection, chat: RowMapping) -> str:
     )
     if moved.rowcount != 1:
         raise HTTPException(409, NOTHING_TO_SUBMIT)
+    if evaluated:
+        return record
     db.execute(
         insert(claims).values(
             waiting_claim(
@@ -347,7 +353,7 @@ def submit(db: Connection, chat: RowMapping) -> str:
             )
         )
     )
-    return record["claim_id"]
+    return record
 
 
 def chat_status(db: Connection, chat: RowMapping) -> ChatStatus:

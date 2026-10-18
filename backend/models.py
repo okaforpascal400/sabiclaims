@@ -1424,6 +1424,79 @@ class WhatsAppMode(BaseModel):
     )
 
 
+class ScenarioMessage(BaseModel):
+    """One of a scripted customer's messages: a text, a photo from
+    data/whatsapp/photos/ with any caption, or a press of a summary's button."""
+
+    text: str | None
+    photo: str | None = Field(
+        description="A photo in data/whatsapp/, such as photos/hotel.jpg"
+    )
+    button: SummaryButton | None
+
+
+class IntakeScenario(BaseModel):
+    scenario_id: str
+    number: str = Field(description="The number the customer writes from")
+    messages: list[ScenarioMessage]
+
+
+class IntakeEvaluationWork(BaseModel):
+    """An intake evaluation's scenarios as the stub customer plays them, without
+    what a careful handler would have made of each chat."""
+
+    evaluation_id: str
+    scenarios: list[IntakeScenario]
+
+
+class StartedTurn(BaseModel):
+    turn_id: str
+    operation: IntakeOperation
+
+
+class ScenarioSent(BaseModel):
+    """A scripted customer's message, taken in its scenario's chat, with the turn
+    it started for the evaluation to work, if any."""
+
+    chat_id: str
+    status: ChatStatus
+    turn: StartedTurn | None
+
+
+class Mark(BaseModel):
+    """One thing the intake agent was scored on, and whether it got it."""
+
+    name: str
+    passed: bool
+
+
+class ScenarioScored(BaseModel):
+    """A scenario scored and kept, without its marks, which name what was
+    expected."""
+
+    scenario_id: str
+
+
+class ScenarioResult(BaseModel):
+    scenario_id: str
+    title: str
+    chat_id: str
+    marks: list[Mark]
+    cost: float = Field(description="In US dollars")
+    seconds: float
+    ordinary_checked: int = Field(description="The customer's texts the check read")
+    ordinary_flagged: int = Field(description="Those of them the check flagged")
+
+
+class IntakeEvaluation(BaseModel):
+    evaluation_id: str
+    status: RunStatus
+    started_at: str
+    finished_at: str | None
+    stopped_because: str | None
+    results: list[ScenarioResult]
+
+
 class IntakeMessage(BaseModel):
     """A customer's message in a turn, as the intake agent takes it in."""
 

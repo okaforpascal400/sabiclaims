@@ -8,10 +8,10 @@ third wrong answer locks the chat for 24 hours."""
 import uuid
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import HTTPException
-from sqlalchemy import Connection, RowMapping, insert, select, update
+from sqlalchemy import Connection, RowMapping, and_, insert, select, update
 
 from backend.database import chats, customers, now, stamp
 from backend.identity_check import born_on, digits_of
@@ -46,17 +46,27 @@ def new_chat_id() -> str:
     return f"chat-{uuid.uuid4()}"
 
 
+class Scenario(NamedTuple):
+    """A scenario of an intake evaluation, whose chat is its own."""
+
+    evaluation_id: str
+    scenario_id: str
+
+
 def chat_for(
-    db: Connection, number: str, simulated: bool, evaluation_id: str | None = None
+    db: Connection, number: str, simulated: bool, scenario: Scenario | None = None
 ) -> RowMapping:
-    """The chat of a number, made the first time it writes. An intake evaluation's
-    chats are its own."""
+    """The chat of a number, made the first time it writes. Each scenario of an
+    intake evaluation has a chat of its own, even for a number another plays."""
     phone = digits_of(number)
     query = select(chats).where(
         chats.c.phone == phone,
         chats.c.evaluation_id.is_(None)
-        if evaluation_id is None
-        else chats.c.evaluation_id == evaluation_id,
+        if scenario is None
+        else and_(
+            chats.c.evaluation_id == scenario.evaluation_id,
+            chats.c.scenario_id == scenario.scenario_id,
+        ),
     )
     row = db.execute(query).mappings().first()
     if row is not None:
@@ -71,7 +81,8 @@ def chat_for(
             wrong_answers=0,
             locked_until=None,
             simulated=simulated,
-            evaluation_id=evaluation_id,
+            evaluation_id=scenario and scenario.evaluation_id,
+            scenario_id=scenario and scenario.scenario_id,
             turns=0,
             created_at=now(),
         )

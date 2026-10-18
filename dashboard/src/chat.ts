@@ -99,6 +99,35 @@ export interface SimulatorCustomer {
   phone: string;
 }
 
+// One thing the intake agent was scored on in a scenario, and whether it got it.
+export interface Mark {
+  name: string;
+  passed: boolean;
+}
+
+export interface ScenarioResult {
+  scenario_id: string;
+  title: string;
+  chat_id: string;
+  marks: Mark[];
+  cost: number;
+  seconds: number;
+  // The customer's texts the check read, and those of them it flagged.
+  ordinary_checked: number;
+  ordinary_flagged: number;
+}
+
+// An intake evaluation of the scripted customers in data/whatsapp/, with each
+// scenario's result so far.
+export interface IntakeEvaluation {
+  evaluation_id: string;
+  status: "running" | "finished" | "stopped";
+  started_at: string;
+  finished_at: string | null;
+  stopped_because: string | null;
+  results: ScenarioResult[];
+}
+
 // A photo, PDF or voice note sent as a customer in the simulator.
 export interface SimulatedMedia {
   number: string;

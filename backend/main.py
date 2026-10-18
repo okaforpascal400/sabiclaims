@@ -15,6 +15,7 @@ from backend import (
     agent_service,
     claim_updates,
     dashboard,
+    intake_evaluations,
     whatsapp_settings,
 )
 from backend.calculation import (
@@ -143,6 +144,8 @@ app.include_router(intake)
 app.include_router(webhook)
 app.include_router(simulator)
 app.include_router(whatsapp_views)
+app.include_router(intake_evaluations.handlers)
+app.include_router(intake_evaluations.intake_side)
 
 SignsOffOverTheLimit = Annotated[Handler, Depends(senior("sign this off"))]
 SendsBack = Annotated[Handler, Depends(senior("send this back"))]

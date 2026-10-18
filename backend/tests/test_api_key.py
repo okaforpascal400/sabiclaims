@@ -19,6 +19,7 @@ from backend.tests.dashboard_reads import read
 from backend.tests.gates import (
     AGENT_OPERATIONS,
     HANDLER_OPERATIONS,
+    INTAKE_EVALUATION_OPERATIONS,
     INTAKE_OPERATIONS,
     OPEN,
     SHARED_READS,
@@ -43,7 +44,7 @@ GATES = {
     "the agent's key": AGENT_OPERATIONS,
     "the key or a sign-in": set(SHARED_READS),
     "a sign-in": set(HANDLER_OPERATIONS),
-    "the intake key": set(INTAKE_OPERATIONS),
+    "the intake key": set(INTAKE_OPERATIONS) | set(INTAKE_EVALUATION_OPERATIONS),
 }
 
 
