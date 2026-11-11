@@ -1,18 +1,18 @@
 """Students on free models: with MODEL_NAME set, that model takes the place of every
 model in the product, with no reasoning effort, except for reading photos and
 transcribing voice notes, which most free models can't do: those take the free
-model in FREE_MEDIA_MODEL, or a free model that reads images and audio. This is the
-one place that reads these settings."""
+model in FREE_MEDIA_MODEL, or a free model that reads images. This is the one place
+that reads these settings."""
 
 import os
 
 from backend.models import NO_REASONING_EFFORT, ModelAllowed
 
 FREE_MEDIA_MODEL = "FREE_MEDIA_MODEL"
-# A free model on OpenRouter that takes images and audio. [ASSUMPTION] The live
-# check in phase 6 confirms it reads photos and OGG voice notes, or swaps in
-# nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free.
-DEFAULT_FREE_MEDIA_MODEL = "thinkingmachines/inkling:free"
+# The free model on OpenRouter that read the photos in phase 6's live check. It
+# refuses WhatsApp's OGG voice notes, as no free model took them, so voice notes
+# aren't supported on the free route.
+DEFAULT_FREE_MEDIA_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
 
 
 def free_model() -> str | None:
