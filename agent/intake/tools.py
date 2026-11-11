@@ -62,9 +62,13 @@ class Item(BaseModel):
 
     description: Words
     category: str = Field(description="One of the data dictionary's item categories")
-    amount: float = Field(description="The amount claimed, in US dollars")
+    amount: float = Field(
+        description="The amount the customer claims, in US dollars, never lowered to "
+        "a limit or an allowance"
+    )
     stated_amount: float | None = Field(
-        description="What the customer said it cost, or null"
+        description="The figure the customer first said it cost, never changed "
+        "afterwards, or null"
     )
     document_amount: float | None = Field(
         description="What a document they sent shows it cost, or null"
@@ -121,7 +125,8 @@ def set_items(items: list[Item], runtime: ToolRuntime[IntakeContext]) -> str:
 def note_documents_needed(
     documents: list[Needed], runtime: ToolRuntime[IntakeContext]
 ) -> str:
-    """Set the documents the claims manual asks for that are still to come."""
+    """Set the documents the claims manual asks for that are still to come. Call it
+    whenever you ask the customer for a document, before you ask."""
     listed = [document.model_dump() for document in documents]
     return as_json(app_api.note_documents_needed(chat_of(runtime), listed))
 
