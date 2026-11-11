@@ -15,6 +15,7 @@ from backend import (
     agent_service,
     claim_updates,
     dashboard,
+    decision_check,
     intake_evaluations,
     whatsapp_settings,
 )
@@ -466,9 +467,13 @@ def list_steps(claim_id: str, db: Database) -> list[Step]:
     dependencies=[AgentKey],
 )
 def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Claim:
-    """Record a claim's decision once, as section 14 asks; approvals await payment."""
+    """Record a claim's decision once; one its own reason contradicts is referred."""
     check_request(request)
     claim = find_claim(db, claim_id)
+    asked = request
+    words = decision_check.disagreement(request.decision, request.reason)
+    if words:
+        request = decision_check.referral_for(request)
     payout = request.payout
     if claim["decision"] is not None:
         if (claim["decision"], claim["payout"]) == (request.decision, payout):
@@ -494,6 +499,9 @@ def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Cl
             approval_limit=limit,
         )
     )
+    if words:
+        step = decision_check.kept_step(asked, words)
+        add_step(db, claim_id, claim["thread_id"], step)
     if request.decision != DecisionKind.APPROVE:
         set_status(db, claim_id, Status.DECIDED)
     elif needs_sign_off(payout, limit):

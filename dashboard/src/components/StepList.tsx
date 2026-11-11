@@ -5,6 +5,7 @@ import {
   MessageCircle,
   NotebookPen,
   Shield,
+  ShieldAlert,
   Undo2,
   type LucideIcon,
 } from "lucide-react";
@@ -127,6 +128,12 @@ function StepBody({ step }: Readonly<{ step: Step }>) {
   if (step.kind === "customer_document")
     return (
       <Marked icon={MessageCircle} label="Customer reply">
+        <span className="step-text">{step.content}</span>
+      </Marked>
+    );
+  if (step.kind === "decision_check")
+    return (
+      <Marked icon={ShieldAlert} label="Decision check">
         <span className="step-text">{step.content}</span>
       </Marked>
     );

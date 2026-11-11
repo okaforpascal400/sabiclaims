@@ -38,10 +38,12 @@ export type StepKind =
   | "memory_save"
   | "refusal"
   | "error"
-  // A handler's note on a decision sent back, and a document the customer
-  // sent on WhatsApp after a referral, which only the app records.
+  // A handler's note on a decision sent back, a document the customer sent on
+  // WhatsApp after a referral, and a decision the decision check referred
+  // because it disagreed with its own reason, which only the app records.
   | "sent_back"
-  | "customer_document";
+  | "customer_document"
+  | "decision_check";
 
 export interface ClaimSummary {
   claim_id: string;

@@ -135,9 +135,12 @@ RecordedStepKind = Literal[
     "refusal",
     "error",
 ]
-# A handler's note on a decision sent back, and a document the customer sent on
-# WhatsApp after a referral, which only the app records.
-StepKind = RecordedStepKind | Literal["sent_back", "customer_document"]
+# A handler's note on a decision sent back, a document the customer sent on
+# WhatsApp after a referral, and a decision the decision check referred because it
+# disagreed with its own reason, which only the app records.
+StepKind = (
+    RecordedStepKind | Literal["sent_back", "customer_document", "decision_check"]
+)
 MOST_AGENTS = 25
 NOTE_LENGTH = 1000
 Agents = Annotated[
