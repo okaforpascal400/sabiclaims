@@ -376,12 +376,12 @@ New tables, all emptied by `npm run seed`:
 - [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is, including how to reach the webhook through a tunnel on the laptop; `SPEC.md`'s "Not for now" no longer lists messages to customers or requesting documents from them
 - [x] `docs/STATUS.md` lists the templates with their wording, and the known gaps: no structured `documents_requested` on a referral, and one process holding both the agent's key and the intake key
 - [x] `npm run check` passes with `.env` moved out of the way (on this laptop, as agreed: `check:python` in parts, 1096 tests and 99% combined coverage, after three improver tests that passed alone timed out under load; `check:ts` on its own, its vitest run on one worker, 195 tests; then the end-to-end tests, 33)
-- [ ] Live, after one `npm run seed`, with `npm run dev` on the default models: in the simulator as Tyler Brooks, WA-01's messages and photos make a trip delay claim on POL-2102 for 2026-08-25 with $189.00, $62.00 and $40.00; Submit claim puts it in the queue as waiting; a dispatch decides it; and the decision message arrives in the simulator, written from the claim's record
-- [ ] Live: one voice note in the simulator is transcribed and repeated back in a line (confirming OGG Opus works through OpenRouter)
-- [ ] Live: the intake evaluation on all six scenarios, with each one's marks, cost, time and how often ordinary chat was flagged
-- [ ] Live: each of the two free media models reads a photo and a voice note; `FREE_MEDIA_MODEL` defaults to the one that passes
-- [ ] Live: the WhatsApp page, the chat and the claim's page in light and dark mode, with no console errors
-- [ ] Live: what it all spent, from the backend's records and the OpenRouter key's usage
+- [x] Live, after one `npm run seed`, with `npm run dev` on the default models: in the simulator as Tyler Brooks, WA-01's messages and photos make a trip delay claim on POL-2102 for 2026-08-25 with $189.00, $62.00 and $40.00; Submit claim puts it in the queue as waiting; a dispatch decides it; and the decision message arrives in the simulator, written from the claim's record (November 11: the taxis as two items of $31.50 and $30.50; the claim agent's approval of $286.00 contradicted its own reason, which led to decision 18)
+- [x] Live: one voice note in the simulator is transcribed and repeated back in a line (confirming OGG Opus works through OpenRouter)
+- [x] Live: the intake evaluation on all six scenarios, with each one's marks, cost, time and how often ordinary chat was flagged (46 of 49 marks, $0.0161, none of 13 ordinary messages flagged; the misses led to decision 19)
+- [ ] Live: each of the two free media models reads a photo and a voice note; `FREE_MEDIA_MODEL` defaults to the one that passes (ran November 11 and failed: `thinkingmachines/inkling:free` is no longer free, and the free Nemotron read the photo but refused the OGG voice note; see decision 20)
+- [x] Live: the WhatsApp page, the chat and the claim's page in light and dark mode, with no console errors
+- [x] Live: what it all spent, from the backend's records and the OpenRouter key's usage ($0.0623 by both)
 
 ## Not in this plan
 
@@ -411,3 +411,9 @@ The questions this plan raised, answered on October 17, 2026:
 15. **One process holds both keys** for now; a known gap in `docs/STATUS.md`.
 16. **Templates:** `docs/STATUS.md` lists them and their wording.
 17. **`docs/SPEC.md`** is updated in phase 6.
+
+After the live run, on November 11, 2026:
+
+18. **The decision check:** before any payment, code checks that a decision and its own reason agree. An approval whose reason says the claim is not covered or not payable, or a decline whose reason says it is, is never paid but referred to a handler, with why kept on the claim. Tests include Tyler's case.
+19. **The intake agent's instructions:** it never changes the customer's stated amounts, keeping the stated figure and the document's side by side, and records every document request on the draft when it asks. The scorer stays strict: only a recorded request counts as asked for.
+20. **The free route:** no codec dependency. `FREE_MEDIA_MODEL` defaults to the free Nemotron model that read the photo, and voice notes aren't supported on the free route.
