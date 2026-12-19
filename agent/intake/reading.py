@@ -32,7 +32,11 @@ class Reading(BaseModel):
         description="Why it can't be read, such as too blurred, or null"
     )
     name: str | None = Field(description="The document in a few plain words, or null")
-    type: DocumentType | None = Field(description="The kind of document, or null")
+    type: DocumentType | None = Field(
+        description="The kind of document, or null. Anything an airline, train, bus "
+        "or ferry company issued about a delay, a cancellation, a rebooking or "
+        "baggage, such as a disruption notice, is a carrier_report"
+    )
     content: str | None = Field(
         description="What it says, with every amount as printed, or null"
     )

@@ -9,12 +9,13 @@ import pytest
 from sqlalchemy import select, update
 
 from backend.database import claims, engine, payout_rules
+from backend.referrals import REFERRED
 from backend.tests.claim_requests import MAKER, pay, record_decision
 from backend.tests.rows import calculated
 from backend.tests.sign_in import signed_in
 from backend.tests.updates import texts
 from backend.tests.whatsapp_claims import CLAIM, whatsapp_claim
-from backend.waiting_period import REFERRED, departures, hours_and_minutes
+from backend.waiting_period import departures, hours_and_minutes
 
 SECTION = "Policy wording §3; Economy plan"
 REASON = "The delay exceeded the Economy 12-hour waiting period."
@@ -27,6 +28,23 @@ NOTICE = (
 UNDER = NOTICE.format(actual="the next morning at 07:10")  # 11h35m
 EXACTLY = NOTICE.format(actual="August 26, 2026 at 07:35")  # 12h
 OVER = NOTICE.format(actual="August 26, 2026 at 09:05")  # 13h30m
+# Tyler's cancellation notice as the photo reader read it in the live run.
+REAL_NOTICE = """NORTHWIND AIRLINES
+Flight Disruption Notice
+
+Passenger: BROOKS/TYLER MR
+Booking ref: NW7QKD
+Flight: NW 1184  SFO -> BNA
+Scheduled: 25 AUG 2026  19:35
+
+STATUS: CANCELLED
+Reason: Aircraft mechanical issue
+
+Rebooked: NW 1190  SFO -> BNA
+Departs: 26 AUG 2026  07:10
+
+We apologise for the disruption to your journey.
+Keep this notice for your travel insurer."""
 
 
 def carrier_report(claim_id: str, content: str | None) -> None:
@@ -71,6 +89,12 @@ def check_steps(dashboard) -> list[str]:
 @pytest.mark.parametrize(
     ("text", "scheduled", "actual"),
     [
+        (REAL_NOTICE, datetime(2026, 8, 25, 19, 35), datetime(2026, 8, 26, 7, 10)),
+        (
+            "August 25, 2026. Scheduled 08:00. Departed 26 August at 10:00.",
+            datetime(2026, 8, 25, 8, 0),
+            datetime(2026, 8, 26, 10, 0),
+        ),
         (UNDER, datetime(2026, 8, 25, 19, 35), datetime(2026, 8, 26, 7, 10)),
         (
             "Flight NW 1427, July 24, 2026. Scheduled departure 09:15. Actual "
@@ -108,6 +132,8 @@ def check_steps(dashboard) -> list[str]:
         ),
     ],
     ids=[
+        "real notice",
+        "day first",
         "next morning",
         "labelled",
         "dated",
@@ -145,13 +171,21 @@ def test_the_carriers_times_are_read(text, scheduled, actual):
         "August 25, 2026. Scheduled 08:00. Departed overnight at 23:30 on the 26th.",
         "August 25, 2026. Scheduled 08:00. Departed 26/08/2026 at 10:00.",
         "August 25, 2026. Scheduled 08:00. Departed 2026-08-26 10:00.",
-        "August 25, 2026. Scheduled 08:00. Departed 26 August at 10:00.",
         "August 25, 2026. Scheduled 19:00. Delays continued into the next morning. "
         "Departed 21:00.",
         # A cancellation that names when it happened, not the service.
         "August 25, 2026. At 17:00 the airline canceled the flight; passengers flew "
         "at 23:00.",
         "August 25, 2026. Scheduled 10:305. Departed 11:00.",
+        # Present-tense "departs" names a timetable, not a departure, without a date.
+        "Flight NW 1184 scheduled 25 AUG 2026 19:35 is cancelled. The airport shuttle "
+        "departs 21:00.",
+        "Scheduled: 25 AUG 2026 19:35. Your rebooked flight departs 22:00 daily from "
+        "gate 4.",
+        # A number and a month-like word that aren't a date.
+        "Scheduled: 25 AUG 2026 19:35. Gate 12 may change. Departed 21:00.",
+        # A delay longer than a week is a misread date.
+        "Scheduled August 25, 2026 at 19:35. Departed September 5, 2026 at 07:10.",
     ],
 )
 def test_times_that_cant_be_read_give_none(text):
@@ -204,6 +238,11 @@ def test_tyler_is_told_in_neutral_words_that_a_handler_will_look(client):
     )
     assert "paid" not in text
     assert "didn't agree" not in text
+    assert text == (
+        "Your claim CLM-1902 needs a closer look, so a claims handler will review "
+        f"it, usually within a day. {REFERRED} If they need a document from you, you "
+        "can send a photo of it here, in this chat."
+    )
     assert "waiting period" not in text
 
 
@@ -241,10 +280,7 @@ def test_a_delay_of_at_least_the_waiting_period_is_paid_as_before(
 def test_times_that_cant_be_read_dont_block_and_say_so(client, dashboard, report, why):
     _, claim = approve_tyler(client, report)
     assert claim["decision"]["decision"] == "approve"
-    assert check_steps(dashboard) == [
-        f"The waiting-period check couldn't run: {why}. The claim agent's approval "
-        "stands."
-    ]
+    assert check_steps(dashboard) == [f"The waiting-period check couldn't run: {why}."]
     assert pay(client, CLAIM, 286.0).json()["status"] == "decided"
 
 
@@ -276,8 +312,7 @@ def test_an_approval_on_a_plan_that_isnt_found_isnt_blocked(client, dashboard):
     )
     assert response.json()["decision"]["decision"] == "approve"
     assert check_steps(dashboard) == [
-        "The waiting-period check couldn't run: plan economy wasn't found. The claim "
-        "agent's approval stands."
+        "The waiting-period check couldn't run: plan economy wasn't found."
     ]
 
 
@@ -303,9 +338,9 @@ def test_a_second_carrier_report_is_read_when_the_first_cant_be(client):
     assert response.json()["decision"]["decision"] == "refer"
 
 
-def test_the_decision_check_comes_first_and_keeps_one_step(client, dashboard):
-    whatsapp_claim(client)
-    carrier_report(CLAIM, UNDER)
+def test_both_checks_run_and_the_claim_is_referred_once(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    carrier_report(CLAIM, REAL_NOTICE)
     calculated(CLAIM, 286.0)
     response = record_decision(
         client,
@@ -315,8 +350,51 @@ def test_the_decision_check_comes_first_and_keeps_one_step(client, dashboard):
         section=SECTION,
         reason="The delay is under 12 hours, so the claim is not payable.",
     )
-    assert response.json()["decision"]["decided_by"] == (
-        f"Decision check, on {MAKER}'s decision"
+    claim = response.json()
+    assert claim["decision"]["decision"] == "refer"
+    assert claim["decision"]["decided_by"] == (
+        f"Decision check and Waiting-period check, on {MAKER}'s decision"
     )
-    [kept] = check_steps(dashboard)
-    assert 'its reason says "the claim is not payable"' in kept
+    disagreed, under = check_steps(dashboard)
+    assert 'its reason says "the claim is not payable"' in disagreed
+    assert under.startswith(
+        "The carrier's times show a delay of 11h35m, from August 25, 2026 19:35 to "
+        "August 26, 2026 07:10, which is under the 12h waiting period"
+    )
+    assert len(texts(chat_id)) == 1
+
+
+def test_tylers_real_notice_refers_an_approval_whose_reason_agrees(client, dashboard):
+    whatsapp_claim(client)
+    carrier_report(CLAIM, REAL_NOTICE)
+    calculated(CLAIM, 286.0)
+    response = record_decision(
+        client, CLAIM, decision="approve", payout=286.0, section=SECTION, reason=REASON
+    )
+    assert response.json()["decision"]["decided_by"] == (
+        f"Waiting-period check, on {MAKER}'s decision"
+    )
+    [under] = check_steps(dashboard)
+    assert "a delay of 11h35m" in under
+
+
+def test_an_unreadable_report_on_a_referred_approval_says_only_what_it_found(
+    client, dashboard
+):
+    whatsapp_claim(client)
+    carrier_report(CLAIM, "Northwind Airlines. Flight NW 1184 was cancelled.")
+    calculated(CLAIM, 286.0)
+    record_decision(
+        client,
+        CLAIM,
+        decision="approve",
+        payout=286.0,
+        section=SECTION,
+        reason="The claim is not payable.",
+    )
+    disagreed, not_run = check_steps(dashboard)
+    assert "Referred to a handler and not paid." in disagreed
+    assert not_run == (
+        "The waiting-period check couldn't run: no carrier report gives a scheduled "
+        "and an actual departure time."
+    )

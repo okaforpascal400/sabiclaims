@@ -11,7 +11,7 @@ A phrase it reads in error refers a claim to a handler; it never pays one."""
 import re
 
 from backend import referrals
-from backend.models import DecisionKind, DecisionRequest, NewStep
+from backend.models import DecisionKind, DecisionRequest
 
 CLAIM = r"\b(?:the |this |your )?claim"
 # Words in an approval's reason that say the claim shouldn't be paid.
@@ -30,10 +30,6 @@ SAYS_YES = [
 SAYS = {DecisionKind.APPROVE: SAYS_NO, DecisionKind.DECLINE: SAYS_YES}
 
 CHECK = "Decision check"
-# The referral's reason, which the handler sees and the customer is told.
-REFERRED = (
-    "Our checks found that the first decision on it and its reasons didn't agree."
-)
 
 
 def plain(text: str) -> str:
@@ -51,12 +47,11 @@ def disagreement(decision: DecisionKind, reason: str) -> str | None:
     return None
 
 
-def referral_for(request: DecisionRequest) -> DecisionRequest:
-    """The referral a decision that disagrees with its reason becomes."""
-    return referrals.referral_for(request, CHECK, REFERRED)
-
-
-def kept_step(request: DecisionRequest, words: str) -> NewStep:
-    """The step that keeps the claim agent's decision and reason for the handler."""
+def check(request: DecisionRequest) -> referrals.Finding | None:
+    """What the check finds on a decision: the words in its reason that say the
+    opposite, kept with the claim agent's decision and reason, or nothing."""
+    words = disagreement(request.decision, request.reason)
+    if words is None:
+        return None
     found = f'{referrals.agents_decision(request)}, but its reason says "{words}".'
-    return referrals.kept_step(request, found)
+    return referrals.Finding(CHECK, True, referrals.kept_step(request, found))

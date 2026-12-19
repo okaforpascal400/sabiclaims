@@ -4,8 +4,9 @@ a handler, with the claim agent's decision and reason kept on the claim's steps.
 
 import pytest
 
-from backend.decision_check import REFERRED, disagreement
+from backend.decision_check import disagreement
 from backend.models import DecisionKind
+from backend.referrals import REFERRED
 from backend.tests.claim_requests import MAKER, pay, record_decision, start
 from backend.tests.rows import calculated
 from backend.tests.sign_in import signed_in
@@ -101,13 +102,14 @@ def test_the_agents_decision_and_reason_are_kept_for_the_handler(client, dashboa
     whatsapp_claim(client)
     approve_as_tyler(client)
     steps = dashboard.get(f"/api/claims/{CLAIM}/steps", headers=signed_in()).json()
-    [kept] = [step for step in steps if step["kind"] == "decision_check"]
-    assert kept["content"].startswith(
+    checks = [step["content"] for step in steps if step["kind"] == "decision_check"]
+    [kept] = [content for content in checks if content.startswith("The claim agent")]
+    assert kept.startswith(
         'The claim agent decided to approve $286.00, but its reason says "the claim '
         'is not payable". Referred to a handler and not paid.'
     )
-    assert TYLERS_REASON in kept["content"]
-    assert TYLERS_SECTION in kept["content"]
+    assert TYLERS_REASON in kept
+    assert TYLERS_SECTION in kept
 
 
 def test_tyler_is_told_a_handler_will_look_not_that_he_was_paid(client):
@@ -118,6 +120,7 @@ def test_tyler_is_told_a_handler_will_look_not_that_he_was_paid(client):
     assert REFERRED in text
     assert "paid" not in text
     assert "not payable" not in text
+    assert "didn't agree" not in text
 
 
 def test_the_same_approval_sent_again_gets_the_referral_back(client):

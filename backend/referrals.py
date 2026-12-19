@@ -1,29 +1,32 @@
-"""The referral a decision check makes of a claim agent's decision it stops: the
-decision becomes a referral to a claims handler, never paid, and the claim agent's
-decision and reason are kept on the claim's steps for the handler, after what the
-check found. The decision check and the waiting-period check both refer this way."""
+"""The referral the decision checks make of a claim agent's decision they stop: the
+decision becomes one referral to a claims handler, never paid, however many checks
+stopped it, and what each check found is kept on the claim's steps for the handler,
+with the claim agent's decision and reason. The decision check and the
+waiting-period check both refer this way."""
+
+from typing import NamedTuple
 
 from backend.models import DecisionKind, DecisionRequest, NewStep
 from backend.money import dollars
 
 # The kind of the step that keeps what a check found.
 CHECK_STEP = "decision_check"
+# The referral's reason, which the handler sees and the customer is told in
+# claim_updates.REFERRED.
+REFERRED = "We check every claim before we pay it, and this one needs a handler."
 KEPT = (
     "{found} Referred to a handler and not paid. The agent's section: {section}. "
     "Its reason: {reason}"
 )
 
 
-def referral_for(request: DecisionRequest, check: str, reason: str) -> DecisionRequest:
-    """The referral the check named makes of a decision it stops, with the reason
-    the handler sees and the customer is told."""
-    return DecisionRequest(
-        decision=DecisionKind.REFER,
-        payout=0,
-        section=request.section,
-        reason=reason,
-        decided_by=f"{check}, on {request.decided_by}'s decision",
-    )
+class Finding(NamedTuple):
+    """What a check found on a decision: the check, whether it refers the
+    decision, and the step that keeps what it found on the claim."""
+
+    check: str
+    refers: bool
+    step: NewStep
 
 
 def agents_decision(request: DecisionRequest) -> str:
@@ -43,3 +46,22 @@ def kept_step(request: DecisionRequest, found: str) -> NewStep:
     reason, for the handler."""
     content = KEPT.format(found=found, section=request.section, reason=request.reason)
     return check_step(content)
+
+
+def after_checks(
+    request: DecisionRequest, findings: list[Finding]
+) -> tuple[DecisionRequest, list[NewStep]]:
+    """The decision to record after the checks, one referral if any check refers
+    it, named for the checks that did, and the steps that keep every finding."""
+    referring = [finding.check for finding in findings if finding.refers]
+    steps = [finding.step for finding in findings]
+    if not referring:
+        return request, steps
+    referral = DecisionRequest(
+        decision=DecisionKind.REFER,
+        payout=0,
+        section=request.section,
+        reason=REFERRED,
+        decided_by=f"{' and '.join(referring)}, on {request.decided_by}'s decision",
+    )
+    return referral, steps
