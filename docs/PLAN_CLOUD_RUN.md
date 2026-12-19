@@ -9,8 +9,8 @@ Every `gcloud` command runs with the `undercover` configuration active and names
 | Part | Where | How |
 |---|---|---|
 | Backend | Cloud Run service `undercover-backend` | `deploy/backend.Dockerfile`: the `server` dependency group, `backend/`, `data/` and `context/` (seeding an empty database reads it), uvicorn on `$PORT`. Public: the dashboard and Meta's webhook reach it, and it checks sign-ins and keys itself. At most 3 copies, 1 vCPU, 1 GiB. |
-| Agent | Cloud Run service `undercover-agent` | `deploy/agent.Dockerfile`: the `runtime` dependency group and `agent/`, uvicorn on `$PORT`. One copy, always on (`min 1 / max 1`), with CPU while no request is open (`cpu-throttling: false`), since it works each dispatch, round, resume and intake turn on a thread after it answers. 1 vCPU, 2 GiB. Public at the network level; every request but the health check needs the app's key, which the agent checks itself in the `Authorization` header Cloud Run's own sign-in would use. |
-| Context layer | A sidecar in `undercover-agent` | `deploy/context.Dockerfile`: the `context` dependency group and `context/`, `python -m context` on `127.0.0.1:8006`, exactly as on the laptop. It has no port of its own, so only the agent's container can reach it. Neither waits for the other to start: the agent reaches the context layer only when a run builds its claim agents, and a run that finds it down stops with "The context layer isn't answering". 1 vCPU, 512 MiB. No code changes. |
+| Agent | Cloud Run service `undercover-agent` | `deploy/agent.Dockerfile`: the `runtime` dependency group and `agent/`, uvicorn on `$PORT`. One copy, always on (`min 1 / max 1`), with CPU while no request is open (`cpu-throttling: false`), since it works each dispatch, round, resume and intake turn on a thread after it answers. 0.75 vCPU, 1 GiB: the worker used about 370 MB in a dispatch. `deploy/agent-off.ps1` lets it scale to zero between demos (see Turning the agent on and off). Public at the network level; every request but the health check needs the app's key, which the agent checks itself in the `Authorization` header Cloud Run's own sign-in would use. |
+| Context layer | A sidecar in `undercover-agent` | `deploy/context.Dockerfile`: the `context` dependency group and `context/`, `python -m context` on `127.0.0.1:8006`, exactly as on the laptop. It has no port of its own, so only the agent's container can reach it. Neither waits for the other to start: the agent reaches the context layer only when a run builds its claim agents, and a run that finds it down stops with "The context layer isn't answering". 0.25 vCPU, 256 MiB. No code changes. |
 | Copilot | Not deployed | The dashboard is built with `VITE_HIDE_COPILOT=true`, which leaves its sidebar out. |
 | Dashboard | Vercel | `npm run build`, with a rewrite of `/api/*` to the backend, so the browser calls the dashboard's own origin and the backend needs no CORS. |
 | Database | Supabase | The backend on the session pooler (port 5432), the agent on the transaction pooler (port 6543). See the connection budget below. |
@@ -64,7 +64,7 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 
 - [x] `deploy/backend.Dockerfile`, `deploy/agent.Dockerfile` and `deploy/context.Dockerfile`, each installing only its own dependency group with `uv sync --frozen`.
 - [x] `.dockerignore` and `.gcloudignore`, so `.env`, `*.db`, `.venv`, `node_modules` and the tests never leave the laptop or enter an image.
-- [x] `deploy/agent-service.yaml`: the agent with the context layer as its sidecar, one copy, CPU always on, 2 GiB, `/ping` as its startup probe. `deploy/backend-service.yaml`: the backend, up to 3 copies, 1 GiB, `/api/health` as its startup probe. Each names its own secrets, and both are deployed the same way, with `gcloud run services replace`.
+- [x] `deploy/agent-service.yaml`: the agent with the context layer as its sidecar, one copy, CPU always on, 1 vCPU in all (0.75 the agent, 0.25 the context layer), `/ping` as its startup probe. `deploy/backend-service.yaml`: the backend, up to 3 copies, 1 GiB, `/api/health` as its startup probe. Each names its own secrets, and both are deployed the same way, with `gcloud run services replace`.
 - [x] `deploy/cloudbuild.yaml`: the three images, built in parallel on Cloud Build.
 - [x] `deploy/deploy.sh`: checks the gcloud configuration and project, the clean checkout and that each secret the service files name has an enabled version; creates the repository and the two service accounts if missing, letting each read only its own service's secrets; builds; fills in each service file and deploys the agent, then the backend. The region, repository and service names are written there alone. Not run yet.
 - [x] `VITE_HIDE_COPILOT=true` leaves the Copilot's sidebar out of every page (`copilotShown()` in `dashboard/src/copilot.ts`), tested in `Copilot.test.tsx`.
@@ -88,7 +88,7 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 - [x] `curl <agent>/ping` answers `Healthy`, and the context layer's log shows it serving on 127.0.0.1:8006. The `health` operation, posted to `/invocations` with the key, answers `{"healthy": true}` once the agent has opened its database pool.
 - [x] `curl -X POST <agent>/invocations` without the key is refused.
 - [ ] The backend's logs show no SQLite, and Supabase shows at most 4 connections per backend copy on the session pooler.
-- [ ] If Cloud Run accepts a smaller sidecar, trim its CPU to cut the always-on cost.
+- [x] If Cloud Run accepts a smaller sidecar, trim its CPU to cut the always-on cost. The agent is 0.75 vCPU and 1 GiB and the context layer 0.25 vCPU and 256 MiB: 1 vCPU in all is the least Cloud Run allows, as it refuses "Total cpu < 1 ... with concurrency > 1".
 
 ### Phase 4: The dashboard on Vercel
 
@@ -111,4 +111,13 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 
 ## Cost
 
-The agent's always-on instance is the main cost. 2 vCPU (the agent and its sidecar) and 2.5 GiB, billed every second, is roughly $100 to $140 a month in `europe-west3`; trimming the sidecar's CPU in Phase 3 lowers it. The backend scales to zero between requests, and Cloud Build and Artifact Registry cost cents. Check Cloud Run's pricing page before Phase 3.
+The agent is the main cost, and only while it's on. On, its one instance has 1 vCPU and 1.25 GiB, billed every second at Cloud Run's instance-based rates: $0.000018 a vCPU-second and $0.000002 a GiB-second in Tier 1, about 40% more in Tier 2, where Frankfurt is. That is about $0.07 to $0.10 an hour, or $55 to $75 a month left on. The free tier, 240,000 vCPU-seconds and 450,000 GiB-seconds a month, covers its first 66 hours or so each month. Off, it costs nothing; the backend scales to zero between requests too, and the five secrets, the images in Artifact Registry and Cloud Build's uploads cost well under a dollar a month.
+
+### Turning the agent on and off
+
+Two PowerShell scripts set how many copies of the agent stay running. Both call `deploy/agent-scale.ps1`, which refuses unless gcloud's active configuration is `undercover` and its project `undercover-live-pascal`, sets the agent service's minimum with `gcloud run services update --min-instances`, and says what it is now.
+
+- `deploy/agent-on.ps1` keeps one copy running, ready for a dispatch. Run it a minute before a demo: the copy starts in about 20 seconds.
+- `deploy/agent-off.ps1` lets the agent scale to zero, so it costs nothing while idle. Run it after the demo.
+
+While it's off, start no dispatch, round or intake turn. A request still starts a copy, but Cloud Run may stop a copy no request is using, and the agent's work runs on threads after it answers, so a run could be cut short; it would be stopped by the app as "The agent stopped answering" and finished by the next dispatch. `deploy.sh` deploys the agent on, as `deploy/agent-service.yaml` says (`minScale: "1"`).

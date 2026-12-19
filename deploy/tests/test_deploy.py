@@ -44,7 +44,8 @@ def test_the_agent_is_one_copy_always_working_with_the_context_layer_beside_it()
     assert annotations["run.googleapis.com/cpu-throttling"] == "false"
     agent, context = template["spec"]["containers"]
     assert (agent["name"], context["name"]) == ("agent", "context")
-    assert agent["resources"]["limits"]["memory"] == "2Gi"
+    cpus = [float(c["resources"]["limits"]["cpu"]) for c in (agent, context)]
+    assert sum(cpus) == 1
     assert "ports" not in context
 
 
