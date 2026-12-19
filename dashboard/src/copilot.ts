@@ -27,6 +27,12 @@ export const CARD_KINDS: Record<CardKind, { icon: LucideIcon; label: string }> =
     action: { icon: Zap, label: "Action" },
   };
 
+// Whether the dashboard has the Copilot's sidebar: a deployment without the
+// Copilot builds the dashboard with VITE_HIDE_COPILOT=true.
+export function copilotShown(): boolean {
+  return import.meta.env.VITE_HIDE_COPILOT !== "true";
+}
+
 // The Copilot's step that signs off a claim, whose card shows how a sign-off
 // the handler confirmed went.
 export const SIGN_OFF = "sign_off_claim";

@@ -7,7 +7,7 @@
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage, across the machine's cores with pytest-xdist
 - The server check: the backend imports with only the `server` dependency group installed, in a temporary environment, from uv's cache, that leaves `.venv` alone
 - The context check: the context layer imports with only the `context` dependency group installed, in the same way
-- The runtime check: `runtime.main` and `runtime.copilot`, the files AgentCore Runtime starts for the agent and the Copilot, import with only the `runtime` dependency group installed, in the same way
+- The runtime check: `runtime.main` and `runtime.copilot`, the files AgentCore Runtime starts for the agent and the Copilot, import with only the `runtime` dependency group installed, in the same way, with uvicorn, which starts the agent on Cloud Run
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
 - Playwright end-to-end tests
 
@@ -22,7 +22,7 @@ uv run ruff format --check
 uv run ruff check
 npx pyright --threads
 uv run pytest -q -n 2 --dist worksteal -o addopts=--import-mode=importlib --cov --cov-report= --cov-fail-under=0 backend
-uv run pytest -q -n 2 --dist worksteal -o addopts=--import-mode=importlib --cov --cov-append --cov-report= --cov-fail-under=0 agent context
+uv run pytest -q -n 2 --dist worksteal -o addopts=--import-mode=importlib --cov --cov-append --cov-report= --cov-fail-under=0 agent context deploy
 uv run coverage report --show-missing
 ```
 

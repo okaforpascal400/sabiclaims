@@ -1,0 +1,114 @@
+# Plan: UnderCover on Google Cloud Run
+
+UnderCover's backend and agent move to Cloud Run in `europe-west3` (Frankfurt), in the GCP project `undercover-live-pascal`, with the dashboard on Vercel and Supabase staying as the database. Supabase's pooler is in `aws-1-eu-central-1`, also Frankfurt, so every database call stays in one city.
+
+Every `gcloud` command runs with the `undercover` configuration active and names `--project=undercover-live-pascal`. Nothing ever touches the `visapoint-staging` project or the `default` configuration. `deploy/deploy.sh` refuses to run unless the active configuration and project are these two.
+
+## Design
+
+| Part | Where | How |
+|---|---|---|
+| Backend | Cloud Run service `undercover-backend` | `deploy/backend.Dockerfile`: the `server` dependency group, `backend/`, `data/` and `context/` (seeding an empty database reads it), uvicorn on `$PORT`. Public: the dashboard and Meta's webhook reach it, and it checks sign-ins and keys itself. At most 3 copies, 1 vCPU, 1 GiB. |
+| Agent | Cloud Run service `undercover-agent` | `deploy/agent.Dockerfile`: the `runtime` dependency group and `agent/`, uvicorn on `$PORT`. One copy, always on (`min 1 / max 1`), with CPU while no request is open (`cpu-throttling: false`), since it works each dispatch, round, resume and intake turn on a thread after it answers. 1 vCPU, 2 GiB. Public at the network level; every request but the health check needs the app's key, which the agent checks itself in the `Authorization` header Cloud Run's own sign-in would use. |
+| Context layer | A sidecar in `undercover-agent` | `deploy/context.Dockerfile`: the `context` dependency group and `context/`, `python -m context` on `127.0.0.1:8006`, exactly as on the laptop. It has no port of its own, so only the agent's container can reach it. Neither waits for the other to start: the agent reaches the context layer only when a run builds its claim agents, and a run that finds it down stops with "The context layer isn't answering". 1 vCPU, 512 MiB. No code changes. |
+| Copilot | Not deployed | The dashboard is built with `VITE_HIDE_COPILOT=true`, which leaves its sidebar out. |
+| Dashboard | Vercel | `npm run build`, with a rewrite of `/api/*` to the backend, so the browser calls the dashboard's own origin and the backend needs no CORS. |
+| Database | Supabase | The backend on the session pooler (port 5432), the agent on the transaction pooler (port 6543). See the connection budget below. |
+| Images | Cloud Build | `deploy/cloudbuild.yaml` builds all three in parallel on Google's machines, never on the laptop, and pushes them to Artifact Registry `europe-west3-docker.pkg.dev/undercover-live-pascal/undercover/{backend,agent,context}`, tagged with the commit. |
+
+**The slim dependency lists are the groups that already exist in `pyproject.toml`.** None of them holds a notebook package:
+- `server`: the backend's packages, uvicorn included
+- `runtime`: exactly what the agent imports, plus uvicorn through `bedrock-agentcore`
+- `context`: the context layer's three packages
+
+`npm run check:server`, `check:runtime` and `check:context` prove each part imports with only its group. `check:runtime` now also imports uvicorn, which the agent's image starts.
+
+**Deployed, the app never falls back to SQLite.** Cloud Run sets `K_SERVICE` in every service, as Lambda sets `AWS_LAMBDA_FUNCTION_NAME`. With either set and no `DATABASE_URL`, the backend raises `NO_DATABASE_URL` when it opens the database. On Cloud Run that is as it starts, so a revision without the database never serves a request; on Lambda, where nothing runs at startup, it is every request.
+
+**Connection budget.** The backend keeps up to 4 connections per copy, so 3 copies use up to 12 on the session pooler, where each one holds a database connection. The agent's 4 go through the transaction pooler instead. Its checkpoints already run with prepared statements off, as they do on AgentCore Runtime, so they stay outside the session pooler's limit. That limit is 15 on Supabase's smallest plans, and the laptop's `npm run dev` and `npm run seed` also use it.
+
+**What a restart costs.** The agent's work runs on threads in its one process, and every step is saved in Postgres.
+- A deploy or a restart of the agent stops the work in progress.
+- The run looks "running" until the next start finds it quiet (5 minutes), and the next dispatch carries its claims on from their last saved step.
+- Deploy only when no work is going on.
+
+## Settings and secrets
+
+The secrets go into Secret Manager by hand (Phase 2), never through a file in the repo. Each service's own account reads only its own secrets.
+
+| Setting | Backend | Agent | Kind | Value |
+|---|---|---|---|---|
+| `DATABASE_URL` | yes | — | secret `undercover-database-url` | Supabase session pooler, port 5432 (as in `.env`) |
+| `DATABASE_URL` | — | yes | secret `undercover-agent-database-url` | Supabase transaction pooler, port 6543 |
+| `OPENROUTER_API_KEY` | yes (the judge) | yes | secret `undercover-openrouter-api-key` | the OpenRouter key |
+| `UNDERCOVER_API_KEY` | yes | yes | secret `undercover-api-key` | a new random key for production, not the laptop's |
+| `UNDERCOVER_INTAKE_KEY` | yes | yes | secret `undercover-intake-key` | a new random key for production |
+| `VITE_SUPABASE_URL` | yes | — | plain | the Supabase project's address |
+| `UNDERCOVER_AGENT` | yes | — | plain | `https://undercover-agent-<project number>.europe-west3.run.app` |
+| `UNDERCOVER_API` | — | yes | plain | `https://undercover-backend-<project number>.europe-west3.run.app` |
+| `UNDERCOVER_CONTEXT` | — | not set | — | the default, `http://127.0.0.1:8006/mcp`, is the sidecar |
+| `MODEL_NAME`, `FREE_MEDIA_MODEL` | optional | optional | plain | only on the free route |
+| `LANGFUSE_SECRET_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_BASE_URL` | — | optional (Phase 6) | secrets | tracing |
+| `WHATSAPP_*` (four) | optional (Phase 6) | — | secrets | without them, the phone simulator stays on |
+| `K_SERVICE`, `PORT` | set by Cloud Run | set by Cloud Run | — | — |
+
+These stay unset, as on the laptop today: `UNDERCOVER_AGENT_RUNTIME`, `UNDERCOVER_COPILOT_RUNTIME`, `UNDERCOVER_COPILOT`, `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID`, `UNDERCOVER_COPILOT_MEMORY_ID` and every `AGENTCORE_CREDENTIAL_*`. Those are AgentCore's, and without them the agent calls the context layer directly and reads its keys from its environment.
+
+Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_HIDE_COPILOT=true`.
+
+A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `deploy.sh` works out both services' URLs before either exists.
+
+## Phases
+
+### Phase 1: The code (this branch, `cloud-run`)
+
+- [x] `deploy/backend.Dockerfile`, `deploy/agent.Dockerfile` and `deploy/context.Dockerfile`, each installing only its own dependency group with `uv sync --frozen`.
+- [x] `.dockerignore` and `.gcloudignore`, so `.env`, `*.db`, `.venv`, `node_modules` and the tests never leave the laptop or enter an image.
+- [x] `deploy/agent-service.yaml`: the agent with the context layer as its sidecar, one copy, CPU always on, 2 GiB, `/ping` as its startup probe. `deploy/backend-service.yaml`: the backend, up to 3 copies, 1 GiB, `/api/health` as its startup probe. Each names its own secrets, and both are deployed the same way, with `gcloud run services replace`.
+- [x] `deploy/cloudbuild.yaml`: the three images, built in parallel on Cloud Build.
+- [x] `deploy/deploy.sh`: checks the gcloud configuration and project, the clean checkout and that each secret the service files name has an enabled version; creates the repository and the two service accounts if missing, letting each read only its own service's secrets; builds; fills in each service file and deploys the agent, then the backend. The region, repository and service names are written there alone. Not run yet.
+- [x] `VITE_HIDE_COPILOT=true` leaves the Copilot's sidebar out of every page (`copilotShown()` in `dashboard/src/copilot.ts`), tested in `Copilot.test.tsx`.
+- [x] Deployed on Cloud Run or Lambda without `DATABASE_URL`, the backend refuses to open the database (`backend/database.py`), so on Cloud Run it doesn't start, tested in `test_database.py`.
+- [x] `deploy/tests/test_deploy.py` checks that each image installs only its group, that `deploy.sh` fills in every `${...}` the service files leave, the agent's scaling and the sidecar's missing port, and the ignore files. The images run as a user that isn't root.
+- [x] `npm run check:server`, `check:runtime` (now importing uvicorn) and `check:context` pass.
+
+### Phase 2: Accounts and secrets (by hand)
+
+- [ ] Check: `gcloud config configurations list` shows `undercover` active, and `gcloud config get-value project` shows `undercover-live-pascal`.
+- [ ] Create each secret from the table, pasting its value at the prompt so it never sits in a file or the shell's history: `gcloud secrets create <name> --project=undercover-live-pascal --replication-policy=automatic --data-file=-`.
+- [ ] Generate new `undercover-api-key` and `undercover-intake-key` values for production.
+- [ ] Give Cloud Build's service account `roles/artifactregistry.writer` and `roles/logging.logWriter` if the first build is refused.
+- [ ] `gcloud secrets list --project=undercover-live-pascal` shows the six secrets.
+
+### Phase 3: Build and deploy
+
+- [ ] `npm run seed` against Supabase, once, so the backend finds a seeded database.
+- [ ] `VITE_SUPABASE_URL=<address> bash deploy/deploy.sh` builds on Cloud Build and deploys both services.
+- [ ] `curl <backend>/api/health` answers `{"status":"ok"}`.
+- [ ] `curl <agent>/ping` answers `Healthy`, and the context layer's log shows it serving on 127.0.0.1:8006.
+- [ ] `curl -X POST <agent>/invocations` without the key is refused.
+- [ ] The backend's logs show no SQLite, and Supabase shows at most 4 connections per backend copy on the session pooler.
+- [ ] If Cloud Run accepts a smaller sidecar, trim its CPU to cut the always-on cost.
+
+### Phase 4: The dashboard on Vercel
+
+- [ ] `vercel.json` with `buildCommand: npm run build`, `outputDirectory: dashboard/dist` and a rewrite of `/api/(.*)` to `<backend>/api/$1`. Single-page paths then fall back to `index.html`.
+- [ ] Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_HIDE_COPILOT=true`.
+- [ ] Supabase Auth: add the Vercel domain to the Site URL and the redirect URLs.
+- [ ] Signing in as Dana Whitfield shows the queue, with no Copilot sidebar.
+
+### Phase 5: End to end
+
+- [ ] A dispatch at N=3 from the queue page decides the waiting claims; the run finishes.
+- [ ] Tyler Brooks (WA-01) in the phone simulator files his claim, and a dispatch decides CLM-1902.
+- [ ] A restart of the agent's revision during a dispatch: the next dispatch carries the claims on.
+- [ ] The cost from the backend's records and the OpenRouter key's usage.
+
+### Phase 6: Optional
+
+- [ ] Langfuse keys for tracing.
+- [ ] WhatsApp's four settings, with Meta's webhook at `<backend>/api/whatsapp/webhook`.
+
+## Cost
+
+The agent's always-on instance is the main cost. 2 vCPU (the agent and its sidecar) and 2.5 GiB, billed every second, is roughly $100 to $140 a month in `europe-west3`; trimming the sidecar's CPU in Phase 3 lowers it. The backend scales to zero between requests, and Cloud Build and Artifact Registry cost cents. Check Cloud Run's pricing page before Phase 3.

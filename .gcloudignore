@@ -1,0 +1,19 @@
+# What gcloud builds submit leaves on the laptop: everything git ignores, which
+# holds the secrets, and everything no image copies. .dockerignore then trims
+# each image.
+#!include:.gitignore
+.env
+.env.*
+*.db
+*.db-*
+.git
+.claude
+**/tests
+dashboard
+e2e
+labs
+guides
+setup
+assets
+community_contributions
+agentcore

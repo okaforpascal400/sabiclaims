@@ -88,6 +88,7 @@ include = [
     "agent/**/*.py",
     "context/**/*.py",
     "runtime/**/*.py",
+    "deploy/**/*.py",
     "conftest.py",
     "api_rules.py",
 ]
@@ -104,7 +105,7 @@ max-complexity = 10
 "*/tests/*" = ["S101", "PLR2004"]
 
 [tool.pytest.ini_options]
-testpaths = ["backend", "agent", "context"]
+testpaths = ["backend", "agent", "context", "deploy"]
 pythonpath = ["."]
 addopts = "--import-mode=importlib --cov --cov-report=term-missing"
 
@@ -118,7 +119,7 @@ omit = ["*/tests/*"]
 fail_under = 80
 
 [tool.pyright]
-include = ["backend", "agent", "context", "runtime", "conftest.py", "api_rules.py"]
+include = ["backend", "agent", "context", "runtime", "deploy", "conftest.py", "api_rules.py"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.12"

@@ -74,6 +74,9 @@ HELD_OUT_CLAIMS = "evals/held_out_claims.json"
 SCHEMA = "undercover"
 CONNECTIONS = 4
 CONNECTION_WAIT = 120
+NO_DATABASE_URL = (
+    "DATABASE_URL isn't set, and a deployed app never falls back to SQLite"
+)
 # Tables of earlier versions, dropped before the others, since on Postgres a foreign
 # key of theirs would stop the tables they refer to being dropped.
 RETIRED = ["todos"]
@@ -728,10 +731,13 @@ def now_precisely() -> str:
 
 def database_url() -> URL:
     """Return Postgres at DATABASE_URL, through psycopg and in our own schema, or
-    SQLite at UNDERCOVER_DB or undercover.db."""
+    SQLite at UNDERCOVER_DB or undercover.db, which only the laptop and the tests
+    may use: deployed, the app refuses to open a database without DATABASE_URL."""
     if url := os.getenv("DATABASE_URL"):
         postgres = make_url(url).set(drivername="postgresql+psycopg")
         return postgres.update_query_dict({"options": f"-c search_path={SCHEMA}"})
+    if on_lambda() or on_cloud_run():
+        raise RuntimeError(NO_DATABASE_URL)
     path = os.getenv("UNDERCOVER_DB", str(ROOT / "undercover.db"))
     return URL.create("sqlite", database=path)
 
@@ -745,6 +751,12 @@ def on_lambda() -> bool:
     """Say whether the backend runs on AWS Lambda, which sets this for every
     function."""
     return "AWS_LAMBDA_FUNCTION_NAME" in os.environ
+
+
+def on_cloud_run() -> bool:
+    """Say whether the backend runs on Cloud Run, which sets this for every
+    service."""
+    return "K_SERVICE" in os.environ
 
 
 @cache

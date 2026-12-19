@@ -36,7 +36,18 @@ import { Refusal, renderAt, sent, stubApi } from "./testing";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
+});
+
+it("isn't on the page when the dashboard is built without the Copilot", async () => {
+  vi.stubEnv("VITE_HIDE_COPILOT", "true");
+  const fetchMock = stubApi({});
+  renderAt("/settings");
+  expect(await screen.findByRole("main")).toBeDefined();
+  expect(screen.queryByRole("complementary", { name: "Copilot" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open the Copilot" })).toBeNull();
+  expect(sent(fetchMock, `GET ${CONVERSATIONS}`)).toHaveLength(0);
 });
 
 it("is open the first time and stays collapsed once collapsed", async () => {

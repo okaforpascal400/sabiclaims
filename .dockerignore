@@ -1,0 +1,21 @@
+# The images get only what each Dockerfile copies: never secrets, the laptop's
+# database, dependencies or the course's material.
+.env
+.env.*
+*.db
+*.db-*
+.claude
+.git
+.venv
+node_modules
+**/__pycache__
+**/tests
+dashboard
+e2e
+labs
+guides
+setup
+assets
+community_contributions
+agentcore
+docs

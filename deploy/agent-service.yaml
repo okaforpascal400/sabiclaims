@@ -1,0 +1,66 @@
+# The agent's Cloud Run service: its AgentCore app, the only container with a port,
+# and the context layer beside it as a sidecar on 127.0.0.1:8006, with no port of
+# its own. The agent reaches the context layer only when a run builds its claim
+# agents, so neither waits for the other to start. One copy, always running, with
+# CPU while no request is open, since the agent works each piece of work on a
+# thread after it answers. deploy.sh fills in each ${...}.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ${AGENT}
+  labels:
+    cloud.googleapis.com/location: ${REGION}
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      serviceAccountName: ${AGENT_ACCOUNT}
+      timeoutSeconds: 60
+      containers:
+        - name: agent
+          image: ${AGENT_IMAGE}
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /ping
+            periodSeconds: 5
+            failureThreshold: 12
+          env:
+            - name: UNDERCOVER_API
+              value: ${BACKEND_URL}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-agent-database-url
+                  key: latest
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-openrouter-api-key
+                  key: latest
+            - name: UNDERCOVER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-api-key
+                  key: latest
+            - name: UNDERCOVER_INTAKE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-intake-key
+                  key: latest
+        - name: context
+          image: ${CONTEXT_IMAGE}
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi

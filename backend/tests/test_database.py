@@ -5,7 +5,7 @@ from sqlalchemy import Column, MetaData, Table, Text, inspect, select, update
 from sqlalchemy.pool import QueuePool
 
 from backend import dependencies
-from backend.database import RETIRED, claims, engine, location, seed
+from backend.database import NO_DATABASE_URL, RETIRED, claims, engine, location, seed
 from backend.main import app
 from backend.tests.dashboard_reads import read
 
@@ -37,6 +37,22 @@ def test_sqlite_is_used_otherwise(database):
     assert db.url.drivername == "sqlite"
     assert db.url.database == str(database)
     assert location(db) == "undercover.db"
+
+
+@pytest.mark.parametrize("platform", ["K_SERVICE", "AWS_LAMBDA_FUNCTION_NAME"])
+def test_deployed_the_app_wont_fall_back_to_sqlite(database, monkeypatch, platform):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv(platform, "undercover-backend")
+    with pytest.raises(RuntimeError, match=NO_DATABASE_URL):
+        engine()
+    with pytest.raises(RuntimeError, match=NO_DATABASE_URL), TestClient(app):
+        pass
+
+
+def test_deployed_with_database_url_the_app_uses_postgres(monkeypatch):
+    monkeypatch.setenv("K_SERVICE", "undercover-backend")
+    monkeypatch.setenv("DATABASE_URL", SUPABASE)
+    assert engine().url.drivername == "postgresql+psycopg"
 
 
 @pytest.mark.parametrize("empty", [False, True])

@@ -1,0 +1,55 @@
+# The backend's Cloud Run service: up to 3 copies, each keeping up to 4 database
+# connections on Supabase's session pooler. deploy.sh fills in each ${...}.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ${BACKEND}
+  labels:
+    cloud.googleapis.com/location: ${REGION}
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: "3"
+    spec:
+      serviceAccountName: ${BACKEND_ACCOUNT}
+      timeoutSeconds: 60
+      containers:
+        - name: backend
+          image: ${BACKEND_IMAGE}
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /api/health
+            periodSeconds: 5
+            failureThreshold: 12
+          env:
+            - name: VITE_SUPABASE_URL
+              value: ${VITE_SUPABASE_URL}
+            - name: UNDERCOVER_AGENT
+              value: ${AGENT_URL}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-database-url
+                  key: latest
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-openrouter-api-key
+                  key: latest
+            - name: UNDERCOVER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-api-key
+                  key: latest
+            - name: UNDERCOVER_INTAKE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-intake-key
+                  key: latest
