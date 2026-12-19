@@ -121,3 +121,15 @@ Two PowerShell scripts set how many copies of the agent stay running. Both call 
 - `deploy/agent-off.ps1` lets the agent scale to zero, so it costs nothing while idle. Run it after the demo.
 
 While it's off, start no dispatch, round or intake turn. A request still starts a copy, but Cloud Run may stop a copy no request is using, and the agent's work runs on threads after it answers, so a run could be cut short; it would be stopped by the app as "The agent stopped answering" and finished by the next dispatch. `deploy.sh` deploys the agent on, as `deploy/agent-service.yaml` says (`minScale: "1"`).
+
+### The nightly switch and the budget
+
+So the agent can't stay on if `agent-off.ps1` is forgotten, the Cloud Scheduler job `undercover-agent-off` (in `europe-west3`) sets its minimum copies to 0 every day at 22:00 Africa/Lagos (`0 22 * * *`, 21:00 UTC). It sends `PATCH https://run.googleapis.com/v2/projects/undercover-live-pascal/locations/europe-west3/services/undercover-agent?updateMask=template.scaling.minInstanceCount` with `{"template":{"scaling":{"minInstanceCount":0}}}`, the Cloud Run Admin API's own update, as the service account `undercover-agent-off`, with an OAuth token for `cloud-platform`. That account can do two things and nothing else: the custom role `undercoverAgentScaler`, which holds only `run.services.update`, granted on the agent's service alone, and `roles/iam.serviceAccountUser` on the agent's runtime account `undercover-agent`, since rolling out a revision acts as it. gcloud's `scheduler jobs create http` doesn't offer PATCH, so the job was created through Cloud Scheduler's REST API (`POST https://cloudscheduler.googleapis.com/v1/projects/undercover-live-pascal/locations/europe-west3/jobs`).
+
+- Run it by hand: `gcloud scheduler jobs run undercover-agent-off --project=undercover-live-pascal --location=europe-west3`. Its last attempt shows in `gcloud scheduler jobs describe` (an empty `status` is a success) and in the logs as `AttemptFinished` with status 200.
+- Tested once while the agent was off: Cloud Run answered 200, the audit log shows the update by `undercover-agent-off`, and the minimum stayed 0, with no new revision, since nothing changed. Its first night with the agent on is the first time it rolls out a revision.
+- Pause it with `gcloud scheduler jobs pause undercover-agent-off ...` for a demo that runs past 22:00, and `resume` it after.
+
+The billing account's budget "UnderCover Live", limited to this project, is $5 a month, with emails at 50%, 90% and 100% of it. A budget only warns; the nightly switch is what stops the spending.
+
+At worst, the agent stays on from a start just after 22:00 until 22:00 the next day: 24 hours, about $1.75 to $2.40. Left on and forgotten every day, it could still run all month, about $50 to $70 after the free tier, but the budget's emails would come at $2.50, $4.50 and $5.00. Off, the project costs under a dollar a month; the job is free among the first three Cloud Scheduler jobs on the billing account, and $0.10 a month after.
