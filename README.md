@@ -1,12 +1,12 @@
-# UnderCover Live
+# SabiClaims
 
-A claims platform for a fictional travel insurer, UnderCover Travel Insurance, with AI agents that take claims in over WhatsApp and decide them, and a dashboard where claims handlers watch, check and sign off their work.
+SabiClaims is built on **UnderCover**, the capstone project of Ed Donner's course [AI FDE: The Forward Deployed Engineer & Agentic AI Architect](https://github.com/ed-donner/undercover). The course builds the backend, the handlers' dashboard, the UnderCover Agent that decides claims, its swarm, evaluations, the improver, security and the context layer, week by week. The original repository is [ed-donner/undercover](https://github.com/ed-donner/undercover), and the course's lessons, labs and briefs live there.
 
-**Live:** https://undercover-live.vercel.app. To look around, open https://undercover-live.vercel.app/demo or press **View the demo** on the sign-in page: it signs you in for four hours as the Guest Reviewer, a view-only login that sees every page but can't change anything or start the agent's work.
+A claims platform with AI agents that take claims in over WhatsApp and decide them, and a dashboard where claims handlers watch, check and sign off their work. The demo runs on a fictional travel insurer, UnderCover Travel Insurance, and its data.
 
-## Credit
+**Live:** https://sabiclaims.vercel.app. To look around, open https://sabiclaims.vercel.app/demo or press **View the demo** on the sign-in page: it signs you in for four hours as the Guest Reviewer, a view-only login that sees every page but can't change anything or start the agent's work. The old address, https://undercover-live.vercel.app, redirects here.
 
-This is built on **UnderCover**, the capstone project of Ed Donner's course [AI FDE: The Forward Deployed Engineer & Agentic AI Architect](https://github.com/ed-donner/undercover). The course builds the backend, the handlers' dashboard, the UnderCover Agent that decides claims, its swarm, evaluations, the improver, security and the context layer, week by week. The original repository is [ed-donner/undercover](https://github.com/ed-donner/undercover), and the course's lessons, labs and briefs live there.
+**Code:** https://github.com/okaforpascal400/sabiclaims
 
 ## What I added
 
