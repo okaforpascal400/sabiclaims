@@ -4,27 +4,31 @@
     "name": "Dana Whitfield",
     "role": "Senior Claims Handler",
     "email": "dana.whitfield@undercover.example",
-    "can_approve_over_limit": true
+    "can_approve_over_limit": true,
+    "view_only": false
   },
   {
     "handler_id": "HND-02",
     "name": "Marcus Oyelaran",
     "role": "Claims Handler",
     "email": "marcus.oyelaran@undercover.example",
-    "can_approve_over_limit": false
+    "can_approve_over_limit": false,
+    "view_only": false
   },
   {
     "handler_id": "HND-03",
     "name": "Priya Raman",
     "role": "Claims Handler",
     "email": "priya.raman@undercover.example",
-    "can_approve_over_limit": false
+    "can_approve_over_limit": false,
+    "view_only": false
   },
   {
     "handler_id": "HND-04",
     "name": "Guest Reviewer",
     "role": "Claims Handler",
     "email": "guest@undercover.example",
-    "can_approve_over_limit": false
+    "can_approve_over_limit": false,
+    "view_only": true
   }
 ]

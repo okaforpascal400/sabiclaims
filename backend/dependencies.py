@@ -1,12 +1,12 @@
 """The FastAPI dependencies the backend's routers share: the database, the gates on
 who may call each route (the agent with its key, a signed-in handler, either, or
-the intake side with its own key), the handler signed in and their own sign-in, and
-the senior handler an action needs."""
+the intake side with its own key), the handler signed in and their own sign-in, the
+view-only handler who may only read, and the senior handler an action needs."""
 
 from collections.abc import Callable, Generator
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Connection, select
 
@@ -24,6 +24,9 @@ THE_AGENTS_REQUEST = (
     "A request with the agent's API key is the agent's, not a handler's"
 )
 NEEDS_THE_INTAKE_KEY = "This needs the intake side's key"
+VIEW_ONLY = "Demo login: view only. {name} can look at everything but change nothing."
+# The methods that only read, the one kind of request a view-only handler may send.
+READS = frozenset({"GET", "HEAD", "OPTIONS"})
 API_KEY_HEADER = "X-API-Key"
 INTAKE_KEY_HEADER = "X-Intake-Key"
 # The challenges a 401 carries, for a missing or bad sign-in or key.
@@ -57,9 +60,10 @@ bearer = HTTPBearer()
 AgentKeyHeader = Annotated[str | None, Depends(agent_key_header)]
 
 
-def handler_with(token: str, db: Connection) -> Handler:
+def handler_with(token: str, db: Connection, method: str) -> Handler:
     """Return the handler signed in with a token, or raise a 401 when the token isn't
-    valid or a 403 when no handler has its email."""
+    valid, or a 403 when no handler has its email or a view-only handler's request
+    would do more than read."""
     try:
         email = auth.email_of(token)
     except auth.NotSignedIn as error:
@@ -70,10 +74,13 @@ def handler_with(token: str, db: Connection) -> Handler:
     handler = row.first()
     if handler is None:
         raise HTTPException(403, f"{email} isn't one of our claims handlers")
+    if handler["view_only"] and method not in READS:
+        raise HTTPException(403, VIEW_ONLY.format(name=handler["name"]))
     return Handler(**handler)
 
 
 def signed_in_handler(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
     db: Database,
     key: Annotated[
@@ -84,7 +91,7 @@ def signed_in_handler(
     carries the agent's key is the agent's, and is refused with a 403, so the key
     never stands in for a handler, whatever else the request carries. A handler's
     route doesn't offer the key in the API document."""
-    handler = handler_with(credentials.credentials, db)
+    handler = handler_with(credentials.credentials, db, request.method)
     if api_key.is_the_agents(key):
         raise HTTPException(403, THE_AGENTS_REQUEST)
     return handler
@@ -115,6 +122,7 @@ def the_intake_side(
 
 
 def handler_or_agent(
+    request: Request,
     key: AgentKeyHeader,
     credentials: Annotated[
         HTTPAuthorizationCredentials | None, Depends(optional_bearer)
@@ -127,7 +135,7 @@ def handler_or_agent(
         return
     if credentials is None:
         raise HTTPException(401, NEEDS_A_SIGN_IN_OR_THE_KEY, headers=BEARER_CHALLENGE)
-    handler_with(credentials.credentials, db)
+    handler_with(credentials.credentials, db, request.method)
 
 
 # The gates of the routes that don't take the handler as a parameter, for a

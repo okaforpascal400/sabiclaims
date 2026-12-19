@@ -30,6 +30,7 @@ def test_the_signed_in_handler(client):
         "role": "Senior Claims Handler",
         "email": DANA,
         "can_approve_over_limit": True,
+        "view_only": False,
     }
 
 

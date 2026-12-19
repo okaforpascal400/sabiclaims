@@ -9,7 +9,8 @@ PROPOSAL = f"{ROUND}/proposals/proposal-1"
 
 # Meta checks its own requests to the webhook with its signature, and its
 # verification with our verify token.
-OPEN = {"health", "verify_webhook", "receive_webhook"}
+# The demo login is open: it only ever issues the view-only guest's session.
+OPEN = {"health", "verify_webhook", "receive_webhook", "start_demo_session"}
 
 # Every operation only the agent's side calls.
 AGENT_OPERATIONS = {

@@ -46,6 +46,7 @@ from backend.database import (
     steps,
     work_times,
 )
+from backend.demo import router as demo
 from backend.dependencies import (
     AgentKey,
     Database,
@@ -146,6 +147,7 @@ app.include_router(customers_router)
 app.include_router(intake)
 app.include_router(webhook)
 app.include_router(simulator)
+app.include_router(demo)
 app.include_router(whatsapp_views)
 app.include_router(intake_evaluations.handlers)
 app.include_router(intake_evaluations.intake_side)

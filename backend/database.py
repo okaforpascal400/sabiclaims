@@ -129,6 +129,8 @@ handlers = Table(
     Column("role", Text, nullable=False),
     Column("email", Text, nullable=False, unique=True),
     Column("can_approve_over_limit", Boolean, nullable=False),
+    # A demo login, which may look at everything but change nothing.
+    Column("view_only", Boolean, nullable=False),
 )
 customers = Table(
     "customers",
@@ -852,6 +854,7 @@ def seed(db: Engine) -> dict[str, int]:
                     "role": h["role"],
                     "email": h["email"],
                     "can_approve_over_limit": h["can_approve_over_limit"],
+                    "view_only": h["view_only"],
                 }
                 for h in handler_rows
             ],

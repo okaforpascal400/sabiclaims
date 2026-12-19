@@ -313,6 +313,9 @@ class Handler(BaseModel):
     role: str
     email: str
     can_approve_over_limit: bool
+    view_only: bool = Field(
+        description="A demo login, which may look at everything but change nothing"
+    )
 
 
 class Source(BaseModel):
@@ -629,6 +632,13 @@ class Evaluation(RunDetails):
 
 class ScoredEvaluation(Evaluation):
     claims: list[ScoredClaim]
+
+
+class DemoSession(BaseModel):
+    """The Guest Reviewer's Supabase session, which the dashboard takes up."""
+
+    access_token: str
+    refresh_token: str
 
 
 class Accepted(BaseModel):
