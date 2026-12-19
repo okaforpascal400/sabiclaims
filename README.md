@@ -2,7 +2,7 @@
 
 A claims platform for a fictional travel insurer, UnderCover Travel Insurance, with AI agents that take claims in over WhatsApp and decide them, and a dashboard where claims handlers watch, check and sign off their work.
 
-**Live:** https://undercover-live.vercel.app. A demo login is available on request.
+**Live:** https://undercover-live.vercel.app. To look around, open https://undercover-live.vercel.app/demo or press **View the demo** on the sign-in page: it signs you in as the Guest Reviewer, a view-only login that sees every page but can't change anything or start the agent's work.
 
 ## Credit
 

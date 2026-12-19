@@ -79,11 +79,12 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 - [x] Generate new `undercover-api-key` and `undercover-intake-key` values for production. They are only in Secret Manager: `gcloud secrets versions access latest --secret=undercover-api-key` reads one when a check needs it.
 - [x] Give Cloud Build's service account `roles/artifactregistry.writer` and `roles/logging.logWriter` if the first build is refused. It wasn't.
 - [x] `gcloud secrets list --project=undercover-live-pascal` shows the five secrets.
+- [x] Later, for the demo login: `undercover-guest-password`, from `.env`'s `GUEST_PASSWORD`, which only the backend reads. The backend also gets the Supabase publishable key, which is public, as a plain setting, so `deploy.sh` now needs `VITE_SUPABASE_PUBLISHABLE_KEY` as well as `VITE_SUPABASE_URL`. Before the backend that reads `handlers.view_only` went out, the live database got the column by hand: `ALTER TABLE undercover.handlers ADD COLUMN view_only boolean NOT NULL DEFAULT false`, then `true` for HND-04.
 
 ### Phase 3: Build and deploy
 
 - [x] `npm run seed` against Supabase, once, so the backend finds a seeded database. Not needed: the laptop's app already runs on it.
-- [x] `VITE_SUPABASE_URL=<address> bash deploy/deploy.sh` builds on Cloud Build and deploys both services.
+- [x] `VITE_SUPABASE_URL=<address> VITE_SUPABASE_PUBLISHABLE_KEY=<key> bash deploy/deploy.sh` builds on Cloud Build and deploys both services, leaving the agent on: run `deploy/agent-off.ps1` afterwards.
 - [x] `curl <backend>/api/health` answers `{"status":"ok"}`, and `GET /api/claims` with the agent's key in `X-API-Key` reads the claims from Supabase.
 - [x] `curl <agent>/ping` answers `Healthy`, and the context layer's log shows it serving on 127.0.0.1:8006. The `health` operation, posted to `/invocations` with the key, answers `{"healthy": true}` once the agent has opened its database pool.
 - [x] `curl -X POST <agent>/invocations` without the key is refused.
