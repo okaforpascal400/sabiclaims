@@ -74,19 +74,19 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 
 ### Phase 2: Accounts and secrets (by hand)
 
-- [ ] Check: `gcloud config configurations list` shows `undercover` active, and `gcloud config get-value project` shows `undercover-live-pascal`.
-- [ ] Create each secret from the table, pasting its value at the prompt so it never sits in a file or the shell's history: `gcloud secrets create <name> --project=undercover-live-pascal --replication-policy=automatic --data-file=-`.
-- [ ] Generate new `undercover-api-key` and `undercover-intake-key` values for production.
-- [ ] Give Cloud Build's service account `roles/artifactregistry.writer` and `roles/logging.logWriter` if the first build is refused.
-- [ ] `gcloud secrets list --project=undercover-live-pascal` shows the six secrets.
+- [x] Check: `gcloud config configurations list` shows `undercover` active, and `gcloud config get-value project` shows `undercover-live-pascal`. In Git Bash on Windows, gcloud needs `CLOUDSDK_PYTHON` set to its bundled `platform/bundledpython/python.exe`, or it finds the Microsoft Store's stand-in for Python.
+- [x] Create each secret from the table, its value given on standard input so it never sits in a file or the shell's history: `gcloud secrets create <name> --project=undercover-live-pascal --replication-policy=automatic --data-file=-`. The OpenRouter key is `.env`'s `OPENROUTER_API_KEY_CLOUD`, and the agent's database address is `.env`'s with port 6543.
+- [x] Generate new `undercover-api-key` and `undercover-intake-key` values for production. They are only in Secret Manager: `gcloud secrets versions access latest --secret=undercover-api-key` reads one when a check needs it.
+- [x] Give Cloud Build's service account `roles/artifactregistry.writer` and `roles/logging.logWriter` if the first build is refused. It wasn't.
+- [x] `gcloud secrets list --project=undercover-live-pascal` shows the five secrets.
 
 ### Phase 3: Build and deploy
 
-- [ ] `npm run seed` against Supabase, once, so the backend finds a seeded database.
-- [ ] `VITE_SUPABASE_URL=<address> bash deploy/deploy.sh` builds on Cloud Build and deploys both services.
-- [ ] `curl <backend>/api/health` answers `{"status":"ok"}`.
-- [ ] `curl <agent>/ping` answers `Healthy`, and the context layer's log shows it serving on 127.0.0.1:8006.
-- [ ] `curl -X POST <agent>/invocations` without the key is refused.
+- [x] `npm run seed` against Supabase, once, so the backend finds a seeded database. Not needed: the laptop's app already runs on it.
+- [x] `VITE_SUPABASE_URL=<address> bash deploy/deploy.sh` builds on Cloud Build and deploys both services.
+- [x] `curl <backend>/api/health` answers `{"status":"ok"}`, and `GET /api/claims` with the agent's key in `X-API-Key` reads the claims from Supabase.
+- [x] `curl <agent>/ping` answers `Healthy`, and the context layer's log shows it serving on 127.0.0.1:8006. The `health` operation, posted to `/invocations` with the key, answers `{"healthy": true}` once the agent has opened its database pool.
+- [x] `curl -X POST <agent>/invocations` without the key is refused.
 - [ ] The backend's logs show no SQLite, and Supabase shows at most 4 connections per backend copy on the session pooler.
 - [ ] If Cloud Run accepts a smaller sidecar, trim its CPU to cut the always-on cost.
 
