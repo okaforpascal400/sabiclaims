@@ -33,7 +33,7 @@ export const signIn = vi.fn<typeof auth.signIn>(() => {
   return Promise.resolve();
 });
 
-export const takeSession = vi.fn<typeof auth.takeSession>(() => {
+export const takeDemoPass = vi.fn<typeof auth.takeDemoPass>(() => {
   token = TOKEN;
   tell();
   return Promise.resolve();

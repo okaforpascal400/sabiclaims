@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { decisionPanel, held, showClaim } from "./claimTesting";
 import { VIEW_ONLY_NOTE } from "./components/ViewOnly";
-import { endSession, takeSession } from "./fakeAuth";
+import { endSession, takeDemoPass } from "./fakeAuth";
 import { Refusal, guest, renderAt, sent, stubApi } from "./testing";
 
 // The Guest Reviewer, the live site's demo login, sees every page but no
@@ -15,9 +15,9 @@ afterEach(() => {
 });
 
 const AS_GUEST = { "GET /api/me": guest };
-const SESSION = {
-  access_token: "guest-access",
-  refresh_token: "guest-refresh",
+const PASS = {
+  token: "demo-pass",
+  expires_at: "2026-12-20T00:00:00+00:00",
 };
 
 it("shows the guest the queue with a note in place of starting a dispatch", async () => {
@@ -81,16 +81,16 @@ it("signs a visitor in as the guest with one click on the sign-in page", async (
   endSession();
   const fetchMock = stubApi({
     ...AS_GUEST,
-    "POST /api/demo/session": SESSION,
+    "POST /api/demo/pass": PASS,
     "GET /api/claims": [],
     "GET /api/dispatches/latest": null,
   });
   renderAt("/sign-in");
   fireEvent.click(await screen.findByRole("button", { name: "View the demo" }));
   expect(await screen.findByText(VIEW_ONLY_NOTE)).toBeDefined();
-  expect(takeSession).toHaveBeenLastCalledWith(SESSION);
+  expect(takeDemoPass).toHaveBeenLastCalledWith(PASS);
   const [, init] = fetchMock.mock.calls.find(
-    ([path]) => path === "/api/demo/session",
+    ([path]) => path === "/api/demo/pass",
   ) ?? [undefined, undefined];
   expect(new Headers(init?.headers).has("Authorization")).toBe(false);
 });
@@ -99,7 +99,7 @@ it("opens the app as the guest at /demo, in place of whoever was signed in", asy
   // The tests start signed in, so the demo's request must leave that sign-in out.
   const fetchMock = stubApi({
     ...AS_GUEST,
-    "POST /api/demo/session": SESSION,
+    "POST /api/demo/pass": PASS,
     "GET /api/claims": [],
     "GET /api/dispatches/latest": null,
   });
@@ -108,9 +108,9 @@ it("opens the app as the guest at /demo, in place of whoever was signed in", asy
     await screen.findByRole("heading", { name: "Claims queue", level: 1 }),
   ).toBeDefined();
   expect(await screen.findByText(VIEW_ONLY_NOTE)).toBeDefined();
-  expect(takeSession).toHaveBeenLastCalledWith(SESSION);
+  expect(takeDemoPass).toHaveBeenLastCalledWith(PASS);
   const demoCalls = fetchMock.mock.calls.filter(
-    ([path]) => path === "/api/demo/session",
+    ([path]) => path === "/api/demo/pass",
   );
   expect(demoCalls).toHaveLength(1);
   const [[, init]] = demoCalls;
@@ -120,7 +120,7 @@ it("opens the app as the guest at /demo, in place of whoever was signed in", asy
 it("says when the demo can't open, with a way to sign in", async () => {
   endSession();
   stubApi({
-    "POST /api/demo/session": new Refusal(404, "There's no demo login here"),
+    "POST /api/demo/pass": new Refusal(404, "There's no demo login here"),
   });
   renderAt("/demo");
   expect((await screen.findByRole("alert")).textContent).toBe(

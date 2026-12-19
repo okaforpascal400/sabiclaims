@@ -13,13 +13,6 @@ export interface Handler {
   view_only: boolean;
 }
 
-// The demo login's session, which the backend signs in for, so the guest's
-// password never reaches the browser.
-export interface DemoSession {
-  access_token: string;
-  refresh_token: string;
-}
-
 // The handler signed in, which RequireHandler provides to the pages it guards.
 export const HandlerContext = createContext<Handler | undefined>(undefined);
 

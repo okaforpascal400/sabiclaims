@@ -8,7 +8,8 @@ import type {
   WhatsAppMode,
 } from "./chat";
 import { post, request, requestFile, send } from "./connection";
-import type { DemoSession, Handler } from "./handler";
+import type { DemoPass } from "./demoPass";
+import type { Handler } from "./handler";
 import type {
   ConfirmationAnswer,
   Conversation,
@@ -479,9 +480,9 @@ const conversationPath = (conversationId: string) =>
   `${CONVERSATIONS}/${encodeURIComponent(conversationId)}`;
 
 export const api = {
-  // With no sign-in: the backend signs in as the demo login and hands it over.
-  startDemoSession: () =>
-    send<DemoSession>("POST", "/api/demo/session", undefined, () =>
+  // With no sign-in: a pass that signs in as the view-only demo login.
+  issueDemoPass: () =>
+    send<DemoPass>("POST", "/api/demo/pass", undefined, () =>
       Promise.resolve(undefined),
     ),
   listClaims: () => request<ClaimSummary[]>(CLAIMS),

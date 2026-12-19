@@ -1,8 +1,8 @@
 import { api } from "./api";
-import { takeSession } from "./auth";
+import { takeDemoPass } from "./auth";
 
-// Signs this browser in as the Guest Reviewer, the view-only demo login: the
-// backend signs in for it and hands over only the session.
+// Signs this browser in as the Guest Reviewer, the view-only demo login, with a
+// pass the backend issues for a few hours, and no Supabase session.
 export async function viewTheDemo(): Promise<void> {
-  await takeSession(await api.startDemoSession());
+  await takeDemoPass(await api.issueDemoPass());
 }

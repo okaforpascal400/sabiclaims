@@ -1,4 +1,5 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { currentPass, dropPass, savePass } from "./demoPass";
 
 // auth.ts itself, on a stand-in for supabase-js's client.
 const supabase = vi.hoisted(() => ({
@@ -22,6 +23,14 @@ vi.unmock("./auth");
 const auth = await import("./auth");
 // Vitest clears the calls before each test, so keep how the client was made.
 const made = [...createClient.mock.calls];
+
+const inHours = (hours: number) =>
+  new Date(Date.now() + hours * 3_600_000).toISOString();
+
+afterEach(() => {
+  dropPass();
+  vi.useRealTimers();
+});
 
 it("makes the client from the environment once", () => {
   expect(made).toEqual([["https://supabase.test", "test-publishable-key"]]);
@@ -117,4 +126,53 @@ it("passes on a renewal Supabase refuses", async () => {
   await expect(auth.freshAccessToken()).rejects.toThrow(
     "Refresh token expired",
   );
+});
+
+it("signs in with a demo pass, in place of a Supabase session, before signing that out", async () => {
+  supabase.auth.signOut.mockImplementation(() => {
+    expect(currentPass()).toBe("pass-1");
+    return Promise.resolve({ error: null });
+  });
+  await auth.takeDemoPass({ token: "pass-1", expires_at: inHours(4) });
+  expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+  supabase.auth.signOut.mockImplementation(() =>
+    Promise.resolve({ error: null }),
+  );
+});
+
+it("gives the demo pass ahead of any Supabase session, renewed or not", async () => {
+  supabase.auth.getSession.mockResolvedValue({
+    data: { session: { access_token: "token-1", expires_at: 0 } },
+  });
+  savePass({ token: "pass-1", expires_at: inHours(4) });
+  expect(await auth.accessToken()).toBe("pass-1");
+  expect(await auth.freshAccessToken()).toBe("pass-1");
+  expect(supabase.auth.refreshSession).not.toHaveBeenCalled();
+});
+
+it("drops the demo pass on signing in or out", async () => {
+  savePass({ token: "pass-1", expires_at: inHours(4) });
+  supabase.auth.signInWithPassword.mockResolvedValue({ error: null });
+  await auth.signIn("dana@example.com", "secret");
+  expect(currentPass()).toBeUndefined();
+  savePass({ token: "pass-2", expires_at: inHours(4) });
+  await auth.signOut();
+  expect(currentPass()).toBeUndefined();
+});
+
+it("counts a demo pass as signed in, and signs out when it expires", () => {
+  vi.useFakeTimers();
+  supabase.auth.onAuthStateChange.mockReturnValue({
+    data: { subscription: { unsubscribe: vi.fn() } },
+  });
+  const seen: boolean[] = [];
+  const stop = auth.followSession((signedIn) => seen.push(signedIn));
+  const [[tell]] = supabase.auth.onAuthStateChange.mock.calls;
+  tell("INITIAL_SESSION", null);
+  savePass({ token: "pass-1", expires_at: inHours(4) });
+  vi.advanceTimersByTime(4 * 3_600_000);
+  expect(seen.at(0)).toBe(false);
+  expect(seen).toContain(true);
+  expect(seen.at(-1)).toBe(false);
+  stop();
 });
