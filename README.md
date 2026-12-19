@@ -1,154 +1,121 @@
-# AI FDE: The Forward Deployed Engineer & Agentic AI Architect
+# UnderCover Live
 
-## UnderCover Agent: the Travel Insurance Platform
+A claims platform for a fictional travel insurer, UnderCover Travel Insurance, with AI agents that take claims in over WhatsApp and decide them, and a dashboard where claims handlers watch, check and sign off their work.
 
-![An alien in disguise joins a line of travelers](assets/undercover.jpg)
+**Live:** https://undercover-live.vercel.app. A demo login is available on request.
 
-Welcome to the most substantive commercial project I've ever made on any course! We will work on this project throughout the 3-week journey, culminating in a capstone that is truly enterprise grade.
+## Credit
 
-This is the repo that accompanies the course. UnderCover is a fictional travel insurer. Over the three weeks we build its claims platform and an AI agent that handles claims, and in Week 3 we deploy it all to AWS.
+This is built on **UnderCover**, the capstone project of Ed Donner's course [AI FDE: The Forward Deployed Engineer & Agentic AI Architect](https://github.com/ed-donner/undercover). The course builds the backend, the handlers' dashboard, the UnderCover Agent that decides claims, its swarm, evaluations, the improver, security and the context layer, week by week. The original repository is [ed-donner/undercover](https://github.com/ed-donner/undercover), and the course's lessons, labs and briefs live there.
 
-_If you're looking at this in VS Code or Cursor, right-click `README.md` in the Explorer on the left and choose **Open Preview** to see it formatted._
+## What I added
 
-## Key links
+**WhatsApp claims intake.** Customers start a claim by messaging UnderCover on WhatsApp, or in a phone simulator in the dashboard. The UnderCover Intake Agent:
 
-- My curriculum of courses on Udemy: [edwarddonner.com/curriculum](https://edwarddonner.com/curriculum)
-- The course [resources](https://edwarddonner.com/2026/10/14/ai-fde-the-forward-deployed-engineer-agentic-ai-architect/)
-- My digital avatar, which answers common questions about my courses: [edwarddonner.com/avatar](https://edwarddonner.com/avatar)
+- checks who it's talking to: the customer's phone number must belong to a policyholder, who confirms their date of birth, checked in code, not by the model;
+- reads the photos customers send (receipts, carrier notices) and their voice notes;
+- screens every message, photo and voice note for hidden instructions before its model sees it;
+- asks for what's missing, then shows a summary of the claim with Submit claim and Change something buttons, and only a press of Submit claim puts the claim in the queue;
+- later tells the customer the decision, in plain words, from the claim's own record.
 
-And in case you haven't heard it from me enough, I'd be delighted if you'd consider connecting or following on [LinkedIn](https://www.linkedin.com/in/eddonner/) or subscribing on [YouTube](https://youtube.com/@edward.donner).
+**Two checks that stop wrong payouts.** They run in code on every decision before any money moves:
 
-## A note on API costs
+- **The decision check** reads the agent's reason for words that contradict its decision, such as an approval whose reason says "the claim is not payable". Such a decision is referred to a handler, never paid.
+- **The waiting-period check** compares a trip delay's length, from the carrier's report, with the waiting period of the customer's plan. An approval under the waiting period is referred to a handler, never paid. A date it can't read is treated as unreadable, never as a short delay.
 
-While about $10 of API spend would be typical for this course, there are free alternatives for everything. Most labs have a free version whose name ends in `free`, the installation steps include a free coding agent, and in Week 3 the free route uses Render in place of AWS.
+**An intake evaluation.** Six scripted scenarios (WA-01 to WA-06) play customers to the intake agent: a cancelled flight with a hotel and taxis, a stolen camera with a blurred first photo, an amount that doesn't match the bill, a receipt carrying an instruction to the AI, a number we don't know and the wrong date of birth three times. Each is marked on what the agent did, 49 marks in all. It scored **48 of 49 on the laptop and 47 of 49 on the live deployment**, at about two cents a run.
 
-## For immediate help
+**The deployment on Google Cloud Run and Vercel**, with controls that keep its cost near zero:
 
-Just ask your coding agent (Cursor, Claude Code, etc.). I've equipped it with full knowledge of the course, the labs and this project, and it can help!
+- the backend and the agent are two Cloud Run services in Frankfurt (`europe-west3`), with the context layer as a sidecar beside the agent; images are built on Cloud Build, and every secret lives in Secret Manager;
+- the dashboard is on Vercel, which forwards `/api` to the backend;
+- the agent is off between demos: `deploy/agent-on.ps1` and `deploy/agent-off.ps1` switch it on (about $0.07 to $0.10 an hour) and off (nothing), and a Cloud Scheduler job switches it off every night at 22:00 in case it's left on; a $5 monthly budget sends alerts.
 
-## Sharing your work
+## How it fits together
 
-I'd love to see what you build! Please share it with a pull request to `community_contributions`. The steps for that, and for pulling the latest code, are in [guides/for_agents/AGENT_GIT_GUIDE.md](guides/for_agents/AGENT_GIT_GUIDE.md), and your coding agent can take you through them.
+```mermaid
+flowchart LR
+    customer["Customer<br/>(WhatsApp or the phone simulator)"]
+    handler["Claims handler<br/>(browser)"]
 
-## The journey
+    subgraph vercel["Vercel"]
+        dashboard["Dashboard<br/>React"]
+    end
 
-Week 1 Day 1 is in the `setup/` folder and Week 1 Day 2 is in `labs/`. From Week 1 Day 3 onwards we work in the entire repo. The installation steps for each day are in [setup/INSTRUCTIONS.md](setup/INSTRUCTIONS.md), and the [guides](guides/) folder has guides to the command line, git, Python and other foundations if you'd like a refresher.
+    subgraph cloudrun["Google Cloud Run, europe-west3"]
+        backend["Backend<br/>FastAPI"]
+        subgraph agentservice["Agent service"]
+            agent["UnderCover Agent<br/>claim agents and intake agent<br/>LangGraph"]
+            context["Context layer<br/>MCP server (sidecar)"]
+        end
+        scheduler["Cloud Scheduler<br/>agent off at 22:00"]
+    end
 
-### Switching to my version
+    db[("Supabase<br/>Postgres and Auth")]
+    models["OpenRouter<br/>models"]
 
-You can follow the whole course on `main` with your own build, without ever switching branches. On each day that we build the product with a coding agent, my version is on two branches:
+    handler --> dashboard
+    dashboard -- "/api" --> backend
+    customer --> backend
+    backend -- "work: dispatches, intake turns" --> agent
+    agent -- "reads and records" --> backend
+    agent --> context
+    agent --> models
+    agent -- "saved progress" --> db
+    backend --> db
+    scheduler -. "min instances 0" .-> agentservice
+```
 
-- `week1day5-start` and so on: my build so far, with the day's product brief in `docs/`
-- `week1day5-end` and so on: my build at the end of the day
+The backend holds the records and the rules, including both checks. The agent does the work on threads after it answers the backend, saving every step in Postgres so a restart carries on where it stopped. The agent reaches the context layer only inside its own service, at `127.0.0.1:8006`.
 
-Switch to one with `git checkout`, for example `git checkout week1day5-end`. If you carry on with your own build instead, copy the day's brief from `labs/` into `docs/` yourself, for example `labs/week1day5_product_HARNESS.md` to `docs/HARNESS.md`.
+## Running it locally
 
-Commit your own changes before you switch branches. Your `.env` file isn't in git, so it stays as it is when you switch.
+You need [uv](https://docs.astral.sh/uv/), Node.js 22 or later, a [Supabase](https://supabase.com) project and an [OpenRouter](https://openrouter.ai) key.
 
-### Week 1: Become an AI Engineer
+1. Install the dependencies:
 
-**Day 1: Path to FDE**
-- The opening Colab: [Instant gratification](https://colab.research.google.com/drive/1tyDDXRnhdZll3dLpwuo_r3viQL4FzUwo?usp=sharing)
-- [setup/setup.ipynb](setup/setup.ipynb): the same notebook on your own computer, with your key in a `.env` file
-- [setup/INSTRUCTIONS.md](setup/INSTRUCTIONS.md): installing the tools and cloning this repo
+   ```bash
+   uv sync
+   npm install
+   ```
 
-**Day 2: Frontier LLMs & Agents**
-- Lab: [labs/week1day2.ipynb](labs/week1day2.ipynb), or [labs/week1day2free.ipynb](labs/week1day2free.ipynb) on free models
+2. Create `.env` in the repo's root with at least:
 
-**Day 3: Coding Agents & ADLC**
-- Installing a coding agent: [setup/INSTRUCTIONS.md](setup/INSTRUCTIONS.md#week-1-day-3)
-- Your coding agent builds the pilot on `main` from the documents in [docs/](docs/)
-- My build: `git checkout week1day3-end`
+   ```bash
+   OPENROUTER_API_KEY=...            # the models
+   DATABASE_URL=...                  # Supabase's session pooler, port 5432
+   VITE_SUPABASE_URL=...             # https://<project>.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=...
+   UNDERCOVER_API_KEY=...            # a random value of 32 characters or more
+   UNDERCOVER_INTAKE_KEY=...         # another one
+   ```
 
-**Day 4: Open-Source, Local, Token Cost**
-- Lab: [labs/week1day4.ipynb](labs/week1day4.ipynb), or [labs/week1day4free.ipynb](labs/week1day4free.ipynb) on free models, or [labs/week1day4cpu.ipynb](labs/week1day4cpu.ipynb) for a computer without a GPU
+   In Supabase Auth, create a user for each handler in `data/handlers.json`, with a password. There's no sign-up.
 
-**Day 5: Harness Engineering**
-- To start from my build: `git checkout week1day5-start`
-- Lab 1: [labs/week1day5_lab1.ipynb](labs/week1day5_lab1.ipynb), the Claude Agent SDK
-- Lab 2: [labs/week1day5_lab2.ipynb](labs/week1day5_lab2.ipynb), Deep Agents, or [labs/week1day5_lab2free.ipynb](labs/week1day5_lab2free.ipynb) on free models
-- Product brief: [labs/week1day5_product_HARNESS.md](labs/week1day5_product_HARNESS.md), copied to `docs/HARNESS.md`
-- My build: `git checkout week1day5-end`
+3. Build the database from `data/`, then start everything:
 
-### Week 2: Become an AI Architect
+   ```bash
+   npm run seed
+   npm run dev
+   ```
 
-**Day 1: Agent Architecture, Evals, Observability**
-- Lab: [labs/week2day1.ipynb](labs/week2day1.ipynb), or [labs/week2day1free.ipynb](labs/week2day1free.ipynb) on free models
+   This starts the backend on port 8000, the agent on 8080, the context layer on 8006 and the dashboard on http://localhost:5173. Sign in as a handler, for example Dana Whitfield, who can sign off payouts over the $1,000 limit.
 
-**Day 2: Agentic RAG, MCP, Memory**
-- Lab: [labs/week2day2.ipynb](labs/week2day2.ipynb), or [labs/week2day2free.ipynb](labs/week2day2free.ipynb) on free models
+4. Try it: on the queue page, start a dispatch to decide the waiting claims. Under WhatsApp, open the Simulator, pick Tyler Brooks (+1 615 555 0169, born 2 August 1995) and send him a claim, or start an intake evaluation.
 
-**Day 3: Durable State & Human in the Loop**
-- To start from my build: `git checkout week2day3-start`
-- Lab: [labs/week2day3.ipynb](labs/week2day3.ipynb), or [labs/week2day3free.ipynb](labs/week2day3free.ipynb) on free models
-- Product brief: [labs/week2day3_product_DURABLE.md](labs/week2day3_product_DURABLE.md), copied to `docs/DURABLE.md`
-- My build: `git checkout week2day3-end`
+The checks run with `npm run check`. They start many test workers at once, so on a machine with little memory run the Python tests with `-n 2`, as `docs/PROCESS.md` shows.
 
-**Day 4: Agent Swarms**
-- To start from my build: `git checkout week2day4-start`
-- Lab: [labs/week2day4.ipynb](labs/week2day4.ipynb), or [labs/week2day4free.ipynb](labs/week2day4free.ipynb) on free models
-- Product brief: [labs/week2day4_product_SWARM.md](labs/week2day4_product_SWARM.md), copied to `docs/SWARM.md`
-- My build: `git checkout week2day4-end`
+## Deploying
 
-**Day 5: Self-Improvement, RSI**
-- To start from my build: `git checkout week2day5-start`
-- Lab: [labs/week2day5.ipynb](labs/week2day5.ipynb), or [labs/week2day5free.ipynb](labs/week2day5free.ipynb) on free models
-- Product brief: [labs/week2day5_product_IMPROVE.md](labs/week2day5_product_IMPROVE.md), copied to `docs/IMPROVE.md`
-- My build: `git checkout week2day5-end`
+`docs/PLAN_CLOUD_RUN.md` describes the deployment step by step: the images, the services and their sizes, every setting and secret, `deploy/deploy.sh`, the on/off scripts, the nightly switch, the budget and the costs. `docs/STATUS.md` describes everything that's built.
 
-### Week 3: Become an AI FDE
+## Folders
 
-This week UnderCover goes into production on AWS, and the free route uses Render. To see what you're spending on AWS, run `uv run monitor.py`.
-
-**Day 1: AI Solutions Architect**
-- Lab: [labs/week3day1.ipynb](labs/week3day1.ipynb), setting up AWS, or [labs/week3day1free.ipynb](labs/week3day1free.ipynb), setting up Render
-
-**Day 2: Security, Guardrails, API Gateways**
-- To start from my build: `git checkout week3day2-start`
-- Lab 1: [labs/week3day2_lab1.ipynb](labs/week3day2_lab1.ipynb), or [labs/week3day2_lab1free.ipynb](labs/week3day2_lab1free.ipynb) on free models
-- Product brief: [labs/week3day2_product_SECURE.md](labs/week3day2_product_SECURE.md), copied to `docs/SECURE.md`
-- My build: `git checkout week3day2-end`
-- Lab 2: [labs/week3day2_lab2.ipynb](labs/week3day2_lab2.ipynb) on AWS, or [labs/week3day2_lab2free.ipynb](labs/week3day2_lab2free.ipynb) on Render
-
-**Day 3: Enterprise Context Layer & Integrations**
-- To start from my build: `git checkout week3day3-start`
-- Product brief: [labs/week3day3_product_CONTEXT.md](labs/week3day3_product_CONTEXT.md), copied to `docs/CONTEXT.md`
-- My build: `git checkout week3day3-end`
-- Lab: [labs/week3day3.ipynb](labs/week3day3.ipynb) on AWS, or [labs/week3day3free.ipynb](labs/week3day3free.ipynb) on your own computer
-
-**Day 4: Production Deployment**
-- To start from my build: `git checkout week3day4-start`
-- Lab 1: [labs/week3day4_lab1.ipynb](labs/week3day4_lab1.ipynb), AgentCore Runtime
-- Product brief: [labs/week3day4_product_RUNTIME.md](labs/week3day4_product_RUNTIME.md), copied to `docs/RUNTIME.md`
-- My build: `git checkout week3day4-end`
-- Lab 2: [labs/week3day4_lab2.ipynb](labs/week3day4_lab2.ipynb) on AWS, or [labs/week3day4_lab2free.ipynb](labs/week3day4_lab2free.ipynb) on Render
-
-**Day 5: Capstone**
-- To start from my build: `git checkout week3day5-start`
-- Product brief: [labs/week3day5_product_COPILOT.md](labs/week3day5_product_COPILOT.md), copied to `docs/COPILOT.md`
-- My build: `git checkout week3day5-end`
-- Lab 1: [labs/week3day5_lab1.ipynb](labs/week3day5_lab1.ipynb) on AWS, or [labs/week3day5_lab1free.ipynb](labs/week3day5_lab1free.ipynb) on Render
-- Lab 2: [labs/week3day5_lab2.ipynb](labs/week3day5_lab2.ipynb), the final teardown
-
-## The branches
-
-| Command | What it gets you |
-|---|---|
-| `git checkout main` | The starting point: setup, labs, guides, data, and the product's documents and skeleton before the Week 1 Day 3 build |
-| `git checkout week1day3-end` | The pilot: a FastAPI backend, a dashboard for claims handlers and a first agent |
-| `git checkout week1day5-start` | My build so far, with the brief in `docs/HARNESS.md` |
-| `git checkout week1day5-end` | The agent's harness: its tools, middleware and instructions, and the claims manual as documents it can search |
-| `git checkout week2day3-start` | My build so far, with the brief in `docs/DURABLE.md` |
-| `git checkout week2day3-end` | Durable state: Supabase, the claim agent as a LangGraph graph that carries on after a restart, and the payout rules |
-| `git checkout week2day4-start` | My build so far, with the brief in `docs/SWARM.md` |
-| `git checkout week2day4-end` | The swarm: a dispatcher, started from the dashboard, that works the claims with up to 25 claim agents in parallel |
-| `git checkout week2day5-start` | My build so far, with the brief in `docs/IMPROVE.md` |
-| `git checkout week2day5-end` | Self-improvement: the agent's configuration in versions, an improver agent whose changes a handler approves, and sign-in for handlers |
-| `git checkout week3day2-start` | My build so far, with the brief in `docs/SECURE.md` |
-| `git checkout week3day2-end` | Security: an API key for the agent, a check for instructions hidden in claims, and the app ready to run on Lambda |
-| `git checkout week3day3-start` | My build so far, with the brief in `docs/CONTEXT.md` |
-| `git checkout week3day3-end` | The context layer as its own MCP server, a memory for the agent, and the agent's tools through the Gateway |
-| `git checkout week3day4-start` | My build so far, with the brief in `docs/RUNTIME.md` and the `runtime/` and `agentcore/` folders for deploying the agent |
-| `git checkout week3day4-end` | The agent as an AgentCore app, and Sign off or Send back for a claim waiting on a handler |
-| `git checkout week3day5-start` | My build so far, with the brief in `docs/COPILOT.md` |
-| `git checkout week3day5-end` | The finished product, with the UnderCover Copilot, a chat for handlers in the dashboard's sidebar |
+- `backend/`: the API, the records and the checks
+- `agent/`: the claim agents, the intake agent, the dispatcher and the improver
+- `context/`: the context layer, data governance's files served over MCP
+- `dashboard/`: the handlers' dashboard
+- `deploy/`: the Dockerfiles, the Cloud Run services, the Cloud Build config and the scripts
+- `data/`: the insurer's data, all fictional
+- `docs/`: the specification, the plans and the status
+- `labs/`, `guides/`, `setup/`: the course's labs and guides, from the original repository
