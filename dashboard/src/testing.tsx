@@ -93,12 +93,17 @@ export function stubApi(routes: Routes) {
       return Promise.resolve(
         Response.json({ detail: answer.detail }, { status: answer.status }),
       );
+    // A file's answer gives back the test's own Blob: Node's Response would
+    // make a Blob of Node's, which jsdom's FileReader refuses, where in a
+    // browser both are the same.
     if (answer instanceof Blob)
       return answer
         .arrayBuffer()
-        .then(
-          (bytes) =>
+        .then((bytes) =>
+          Object.assign(
             new Response(bytes, { headers: { "Content-Type": answer.type } }),
+            { blob: () => Promise.resolve(answer) },
+          ),
         );
     return Promise.resolve(Response.json(answer));
   });

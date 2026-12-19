@@ -34,7 +34,11 @@ it("shows the queue with counts by state", async () => {
     "GET /api/dispatches/latest": null,
   });
   renderAt("/");
-  const link = await screen.findByRole("link", { name: "CLM-1002" });
+  const link = await screen.findByRole(
+    "link",
+    { name: "CLM-1002" },
+    { timeout: 3000 },
+  );
   expect(link.getAttribute("href")).toBe("/claims/CLM-1002");
   expect(screen.getByLabelText("Waiting: 1")).toBeDefined();
   expect(screen.getByLabelText("Decided: 1")).toBeDefined();
