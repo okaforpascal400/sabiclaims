@@ -6,14 +6,14 @@
   "outputDirectory": "dashboard/dist",
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [
         {
           "type": "host",
           "value": "undercover-live.vercel.app"
         }
       ],
-      "destination": "https://sabiclaims.vercel.app/:path*",
+      "destination": "https://sabiclaims.vercel.app/$1",
       "permanent": true
     }
   ],
