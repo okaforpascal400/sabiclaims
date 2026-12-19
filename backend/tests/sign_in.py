@@ -7,6 +7,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
 from jwt.algorithms import ECAlgorithm
 
+from backend import demo_pass
 from backend.auth import AUDIENCE
 from backend.dependencies import API_KEY_HEADER
 
@@ -61,3 +62,14 @@ def bearer(access_token: str) -> dict[str, str]:
 def signed_in(email: str = DANA, **options) -> dict[str, str]:
     """The headers of a request from the handler with this email."""
     return bearer(token(email, **options))
+
+
+# What the tests sign demo passes with, in place of Secret Manager's.
+TEST_SIGNING = "the-tests-own-demo-pass-signing-of-48-characters"
+
+
+def demo_pass_headers(monkeypatch) -> dict[str, str]:
+    """The headers of a request from a visitor with a fresh demo pass."""
+    monkeypatch.setenv(demo_pass.SIGNING_SETTING, TEST_SIGNING)
+    token, _ = demo_pass.issue()
+    return bearer(token)

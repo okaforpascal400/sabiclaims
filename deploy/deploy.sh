@@ -6,7 +6,7 @@
 # repository and the two service accounts if they're missing, but never a secret:
 # each secret a service file names must already be in Secret Manager.
 #
-#   VITE_SUPABASE_URL=https://<ref>.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=<key> bash deploy/deploy.sh
+#   VITE_SUPABASE_URL=https://<ref>.supabase.co bash deploy/deploy.sh
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ BACKEND=undercover-backend
 AGENT=undercover-agent
 SERVICES=(deploy/agent-service.yaml deploy/backend-service.yaml)
 FILLED_IN=(REGION BACKEND AGENT BACKEND_ACCOUNT AGENT_ACCOUNT BACKEND_IMAGE AGENT_IMAGE
-  CONTEXT_IMAGE BACKEND_URL AGENT_URL VITE_SUPABASE_URL VITE_SUPABASE_PUBLISHABLE_KEY)
+  CONTEXT_IMAGE BACKEND_URL AGENT_URL VITE_SUPABASE_URL)
 
 fail() {
   echo "deploy: $*" >&2
@@ -41,7 +41,6 @@ secrets_of() {
 
 check_inputs() {
   [[ -n ${VITE_SUPABASE_URL:-} ]] || fail "set VITE_SUPABASE_URL, the Supabase project's address"
-  [[ -n ${VITE_SUPABASE_PUBLISHABLE_KEY:-} ]] || fail "set VITE_SUPABASE_PUBLISHABLE_KEY, the Supabase project's public key"
   [[ -z $(git status --porcelain) ]] || fail "commit or stash your changes first: the images are tagged with the commit"
   local secret
   for secret in $(secrets_of "${SERVICES[0]}"; secrets_of "${SERVICES[1]}"); do

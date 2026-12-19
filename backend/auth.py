@@ -1,11 +1,9 @@
 """Checking a handler's sign-in: an access token from Supabase Auth, signed with one
-of the project's public keys; and signing in to Supabase Auth with a password, for
-the demo login."""
+of the project's public keys."""
 
 import os
 from functools import cache
 
-import httpx
 import jwt
 
 AUDIENCE = "authenticated"
@@ -19,15 +17,6 @@ class NotSignedIn(Exception):
 
 class OutOfReach(Exception):
     """Supabase's public keys couldn't be fetched to check a sign-in."""
-
-
-class NotConfigured(Exception):
-    """The app has no Supabase address or publishable key to sign in with."""
-
-
-# Seconds to wait for Supabase Auth to answer a sign-in.
-SIGN_IN_TIMEOUT = 10
-supabase = httpx.Client()
 
 
 @cache
@@ -57,27 +46,3 @@ def email_of(token: str) -> str:
     except jwt.PyJWTError as error:
         raise NotSignedIn(str(error)) from error
     return claims["email"]
-
-
-def password_session(email: str, password: str) -> tuple[str, str]:
-    """Sign in to Supabase Auth with a password and return the session's access and
-    refresh tokens. Raise NotConfigured without the project's address or publishable
-    key, and OutOfReach when Supabase refuses or can't be reached; the error names
-    the address, never the password."""
-    supabase_url = os.getenv("VITE_SUPABASE_URL")
-    publishable_key = os.getenv("VITE_SUPABASE_PUBLISHABLE_KEY")
-    if not supabase_url or not publishable_key:
-        raise NotConfigured
-    try:
-        response = supabase.post(
-            f"{supabase_url}/auth/v1/token",
-            params={"grant_type": "password"},
-            headers={"apikey": publishable_key},
-            json={"email": email, "password": password},
-            timeout=SIGN_IN_TIMEOUT,
-        )
-        response.raise_for_status()
-        session = response.json()
-        return session["access_token"], session["refresh_token"]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
-        raise OutOfReach(str(error)) from error

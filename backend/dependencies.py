@@ -8,9 +8,9 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, RowMapping, select
 
-from backend import api_key, auth
+from backend import api_key, auth, demo_pass
 from backend.database import engine, handlers
 from backend.lookups import current_settings
 from backend.models import Handler
@@ -24,6 +24,7 @@ THE_AGENTS_REQUEST = (
     "A request with the agent's API key is the agent's, not a handler's"
 )
 NEEDS_THE_INTAKE_KEY = "This needs the intake side's key"
+NOT_A_DEMO = "The demo login is closed"
 VIEW_ONLY = "Demo login: view only. {name} can look at everything but change nothing."
 # The methods that only read, the one kind of request a view-only handler may send.
 READS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -61,9 +62,12 @@ AgentKeyHeader = Annotated[str | None, Depends(agent_key_header)]
 
 
 def handler_with(token: str, db: Connection, method: str) -> Handler:
-    """Return the handler signed in with a token, or raise a 401 when the token isn't
-    valid, or a 403 when no handler has its email or a view-only handler's request
-    would do more than read."""
+    """Return the handler signed in with a token, a Supabase sign-in or a demo pass,
+    or raise a 401 when the token isn't valid, or a 403 when no handler has its
+    email, a pass's guest isn't view-only, or a view-only handler's request would do
+    more than read."""
+    if demo_pass.is_a_pass(token):
+        return guest_with(token, db, method)
     try:
         email = auth.email_of(token)
     except auth.NotSignedIn as error:
@@ -74,6 +78,27 @@ def handler_with(token: str, db: Connection, method: str) -> Handler:
     handler = row.first()
     if handler is None:
         raise HTTPException(403, f"{email} isn't one of our claims handlers")
+    return only_reading(handler, method)
+
+
+def guest_with(token: str, db: Connection, method: str) -> Handler:
+    """Return the guest a demo pass signs in, or raise a 401 for a pass that isn't
+    valid, or a 403 if the guest isn't there or isn't view-only, so a pass never
+    signs in anyone who can change things."""
+    try:
+        handler_id = demo_pass.handler_of(token)
+    except demo_pass.NotAPass as error:
+        raise HTTPException(401, NOT_SIGNED_IN, headers=BEARER_CHALLENGE) from error
+    row = db.execute(select(handlers).where(handlers.c.handler_id == handler_id))
+    handler = row.mappings().first()
+    if handler is None or not handler["view_only"]:
+        raise HTTPException(403, NOT_A_DEMO)
+    return only_reading(handler, method)
+
+
+def only_reading(handler: RowMapping, method: str) -> Handler:
+    """Return the handler, or raise a 403 when a view-only handler's request would
+    do more than read."""
     if handler["view_only"] and method not in READS:
         raise HTTPException(403, VIEW_ONLY.format(name=handler["name"]))
     return Handler(**handler)

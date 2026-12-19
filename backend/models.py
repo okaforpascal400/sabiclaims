@@ -634,11 +634,12 @@ class ScoredEvaluation(Evaluation):
     claims: list[ScoredClaim]
 
 
-class DemoSession(BaseModel):
-    """The Guest Reviewer's Supabase session, which the dashboard takes up."""
+class DemoPass(BaseModel):
+    """A pass that signs a visitor in as the view-only Guest Reviewer until it
+    expires."""
 
-    access_token: str
-    refresh_token: str
+    token: str
+    expires_at: str
 
 
 class Accepted(BaseModel):

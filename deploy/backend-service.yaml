@@ -31,9 +31,6 @@ spec:
           env:
             - name: VITE_SUPABASE_URL
               value: ${VITE_SUPABASE_URL}
-            # Public, like the address: the demo login signs in to Supabase with it.
-            - name: VITE_SUPABASE_PUBLISHABLE_KEY
-              value: ${VITE_SUPABASE_PUBLISHABLE_KEY}
             - name: UNDERCOVER_AGENT
               value: ${AGENT_URL}
             - name: DATABASE_URL
@@ -56,9 +53,9 @@ spec:
                 secretKeyRef:
                   name: undercover-intake-key
                   key: latest
-            # The demo login's password, which only the backend ever reads.
-            - name: GUEST_PASSWORD
+            # What the backend signs demo passes with, which only it ever reads.
+            - name: DEMO_PASS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: undercover-guest-password
+                  name: undercover-demo-pass-key
                   key: latest
