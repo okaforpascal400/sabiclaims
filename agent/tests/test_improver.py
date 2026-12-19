@@ -1,6 +1,7 @@
 """Rounds of the improver through the agent's AgentCore app, on a stub improver that
 follows a script and stub claim agents, with the backend as it is."""
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -8,7 +9,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select
 
-from agent import entrypoint, work
+from agent import entrypoint, improver_api, work
 from agent.improver import improver_model
 from agent.tests.dispatching import new_dispatch, the_app
 from agent.tests.invoking import ACCEPTED, HEALTH, carry_round_on, work_round
@@ -416,3 +417,28 @@ def test_a_round_whose_evaluation_fails_is_stopped_with_its_run(
     )
     assert model.prompts == []
     assert new_dispatch()["status"] == "running"
+
+
+def test_a_round_ended_by_an_error_that_isnt_an_exception_is_stopped_with_its_run(
+    client, serve_rounds, monkeypatch, caplog
+):
+    def cancelled(run, work):
+        raise asyncio.CancelledError("The context layer's call was cancelled")
+
+    monkeypatch.setattr(work, "work_run", cancelled)
+    model = whole_round()
+    serve_rounds(model, claim_agents_model())
+    round_id = create_round(client).json()["round_id"]
+    with pytest.raises(asyncio.CancelledError):
+        work.work_the_round(improver_api.get_round(round_id), entrypoint.ready.get())
+
+    round_ = the_round(client)
+    because = "CancelledError: The context layer's call was cancelled"
+    assert (round_["status"], round_["stopped_because"]) == ("stopped", because)
+    [evaluation] = round_["evaluations"]
+    assert (evaluation["status"], evaluation["stopped_because"]) == (
+        "stopped",
+        because,
+    )
+    assert model.prompts == []
+    assert "The round stopped" in caplog.messages

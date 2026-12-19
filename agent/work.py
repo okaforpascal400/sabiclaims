@@ -112,13 +112,18 @@ def stretch(round: dict[str, Any], start: improver.Start, workers: Workers) -> N
 def working_on(round: dict[str, Any]) -> Iterator[None]:
     """Tell the app every minute while the round's work goes on, which covers the
     evaluation it is working, and stop the round with that evaluation, giving the
-    error as the reason, when the work fails."""
+    error as the reason, when the work fails, even with an error that isn't an
+    Exception, such as CancelledError, which is raised again."""
     try:
         with beating(partial(improver_api.record_round_heartbeat, round["round_id"])):
             yield
     except Exception as error:  # the round stops, and nothing else
         log.exception("The round stopped")
         improver_api.fail_round(round["round_id"], describe(error))
+    except BaseException as error:
+        log.exception("The round stopped")
+        improver_api.fail_round(round["round_id"], describe(error))
+        raise
 
 
 def work_the_round(round: dict[str, Any], workers: Workers) -> None:
