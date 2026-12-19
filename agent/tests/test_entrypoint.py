@@ -2,6 +2,7 @@
 checks the key off Runtime, and starts each operation's work on a thread of its own,
 which its /ping reports as busy until it ends."""
 
+import asyncio
 import importlib
 import os
 import random
@@ -332,6 +333,25 @@ def test_a_dispatch_whose_dispatcher_fails_is_stopped_by_its_id(
     )
     assert client.get(run_path(beside)).json()["status"] == "running"
     assert client.get(round_path(round_id)).json()["status"] == "open"
+
+
+def test_a_run_ended_by_an_error_that_isnt_an_exception_is_stopped_with_why(
+    client, monkeypatch, caplog, workers_from
+):
+    def cancelled(run, work):
+        raise asyncio.CancelledError("The context layer's call was cancelled")
+
+    monkeypatch.setattr(work, "work_run", cancelled)
+    workers = workers_from(stub(), InMemorySaver(), stub())
+    run = api.get_run(new_dispatch()["run_id"])
+    with pytest.raises(asyncio.CancelledError):
+        work.work_the_run(run, workers.claim_agents)
+    stopped = client.get(run_path(run["run_id"])).json()
+    assert (stopped["status"], stopped["stopped_because"]) == (
+        "stopped",
+        "CancelledError: The context layer's call was cancelled",
+    )
+    assert "The run stopped" in caplog.messages
 
 
 def test_a_run_whose_context_layer_isnt_answering_stops_with_one_line(

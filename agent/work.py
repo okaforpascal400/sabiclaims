@@ -51,7 +51,8 @@ def evaluate(run: dict[str, Any], claim_agents: ClaimAgents) -> None:
 
 def work_the_run(run: dict[str, Any], claim_agents: ClaimAgents) -> None:
     """Work a run the app created, telling the app every minute. A run whose
-    dispatcher fails is stopped by its id, with the error."""
+    dispatcher fails is stopped by its id, with the error, and so is one ended by an
+    error that isn't an Exception, such as CancelledError, which is raised again."""
     run_id = run["run_id"]
     try:
         with beating(partial(api.record_run_heartbeat, run_id)):
@@ -62,6 +63,10 @@ def work_the_run(run: dict[str, Any], claim_agents: ClaimAgents) -> None:
     except Exception as error:
         log.exception("The run stopped")
         api.fail_run(run_id, describe(error))
+    except BaseException as error:
+        log.exception("The run stopped")
+        api.fail_run(run_id, describe(error))
+        raise
 
 
 def first_evaluations(round: dict[str, Any], workers: Workers) -> bool:
