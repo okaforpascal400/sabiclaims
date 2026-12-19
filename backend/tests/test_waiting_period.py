@@ -95,8 +95,27 @@ def check_steps(dashboard) -> list[str]:
             datetime(2026, 12, 31, 22, 0),
             datetime(2027, 1, 1, 11, 0),
         ),
+        (
+            "Scheduled August 25, 2026 at 9:40 pm. Departed August 26 at 12:15 am.",
+            datetime(2026, 8, 25, 21, 40),
+            datetime(2026, 8, 26, 0, 15),
+        ),
+        (
+            "August 25, 2026. Scheduled departure 19:00. Departed at 21:00, the next "
+            "day.",
+            datetime(2026, 8, 25, 19, 0),
+            datetime(2026, 8, 26, 21, 0),
+        ),
     ],
-    ids=["next morning", "labelled", "dated", "canceled then sailed", "new year"],
+    ids=[
+        "next morning",
+        "labelled",
+        "dated",
+        "canceled then sailed",
+        "new year",
+        "12:xx am",
+        "next day after a comma",
+    ],
 )
 def test_the_carriers_times_are_read(text, scheduled, actual):
     read = departures(text, 2026)
@@ -118,6 +137,21 @@ def test_the_carriers_times_are_read(text, scheduled, actual):
         "Flight to Marseille 14:20, August 25, 2026. Scheduled 19:35. Departed 21:00.",
         "26 August 2026, scheduled 19:35, departed 07:10 on 27 August 2026.",
         "August 25, 2026. Departure 19:35, arrival 22:10, cancelled.",
+        # An actual time with no date of its own, where other words name its day.
+        "Scheduled departure August 25, 2026 at 08:00. Departed at 09:30 on August 26.",
+        "August 25, 2026. Scheduled 08:00. Departed the next evening at 19:00.",
+        "August 25, 2026. Scheduled 08:00. Departed the day after at 10:00.",
+        "August 25, 2026. Scheduled 08:00. Departed Tuesday at 10:00.",
+        "August 25, 2026. Scheduled 08:00. Departed overnight at 23:30 on the 26th.",
+        "August 25, 2026. Scheduled 08:00. Departed 26/08/2026 at 10:00.",
+        "August 25, 2026. Scheduled 08:00. Departed 2026-08-26 10:00.",
+        "August 25, 2026. Scheduled 08:00. Departed 26 August at 10:00.",
+        "August 25, 2026. Scheduled 19:00. Delays continued into the next morning. "
+        "Departed 21:00.",
+        # A cancellation that names when it happened, not the service.
+        "August 25, 2026. At 17:00 the airline canceled the flight; passengers flew "
+        "at 23:00.",
+        "August 25, 2026. Scheduled 10:305. Departed 11:00.",
     ],
 )
 def test_times_that_cant_be_read_give_none(text):

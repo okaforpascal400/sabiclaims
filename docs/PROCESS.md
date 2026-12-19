@@ -26,6 +26,8 @@ uv run pytest -q -n 2 --dist worksteal -o addopts=--import-mode=importlib --cov 
 uv run coverage report --show-missing
 ```
 
+On this laptop, the hook's Python job, which runs every test with `-n auto`, runs out of memory: run the Python checks above by hand, in parts, with `-n 2`, then commit with the hook's Python job left out, `LEFTHOOK_EXCLUDE=python git commit`, and say in the commit message that the checks were run by hand in parts. The hook's other jobs still run.
+
 ## Planning
 
 When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code.

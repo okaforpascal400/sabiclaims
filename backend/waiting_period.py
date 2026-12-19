@@ -7,12 +7,16 @@ claim's steps.
 
 The carrier's times are read from the claim's carrier report, which is free text.
 The check reads a report only when it finds exactly two times in it, each named by
-the words before it: first the scheduled departure ("scheduled", or a service then
-said to be canceled) and then the actual one ("actual", "departed", "sailed",
-"traveled", "flew"). Each time is on the date written before it. A report with any
-other time in it, such as an arrival, isn't read. When the check can't read the
-times, it records that it couldn't run and the approval stands: it never blocks a
-claim it can't read."""
+the words before it: first the scheduled departure ("scheduled", or a time straight
+followed by "was canceled") and then the actual one ("actual", "departed",
+"sailed", "traveled", "flew"). Each time is on the month-first date written before
+it. An actual time with no date of its own is on the scheduled day, or the next day
+when its own sentence says "the next day" or "the following morning", and only when
+no other words between the two times and to the end of its sentence could name a
+day. A report with any other time in it, such as an arrival, or a date after the
+actual time, isn't read. When the check can't read the times, it records that it
+couldn't run and the approval stands: it never blocks a claim it can't read, and
+reads a doubtful day as unreadable rather than as a short delay."""
 
 import re
 from datetime import date, datetime, timedelta
@@ -56,20 +60,32 @@ MONTH = (
     r"|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
 )
 DATE = MONTH + r" (?P<day>\d{1,2})(?:st|nd|rd|th)?\b(?:,? (?P<year>\d{4})\b)?"
-TIME = r"(?P<hour>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?: ?(?P<half>[ap])\.?m\b\.?)?"
+TIME = (
+    r"(?P<hour>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)(?!\d)"
+    r"(?: ?(?P<half>[ap])\.?m\b\.?)?"
+)
 MOMENT = re.compile(rf"\b(?:{DATE}|{TIME})")
 # The words before a time that name it, the last of them counting.
 NAMES = re.compile(
     r"\b(?P<scheduled>scheduled)\b"
     r"|\b(?P<actual>actual|departed|sailed|travel+ed|flew)\b"
 )
-# Words just after a time, in its clause and before any other time, that say the
-# service at that time was canceled.
-CANCELED = re.compile(r"^[^.;:]*?\bcancel+ed\b")
-# Words around an actual departure with no date of its own that put it on the
-# next day, up to the end of its clause.
-NEXT_DAY = re.compile(r"\b(?:next|following) (?:day|morning)\b")
-CLAUSE_END = re.compile(r"[.;,]")
+# Words straight after a time that say the service at that time was canceled, as
+# in "at 11:40 was canceled" or "July 22 at 10:05, canceled".
+CANCELED = re.compile(r"^,? (?:(?:was|is|were|has been|had been) )?cancel+ed\b")
+# Words in an actual departure's own sentence that put it on the next day.
+NEXT_DAY = re.compile(r"\b(?:the )?(?:next|following) (?:day|morning)\b")
+SENTENCE_END = re.compile(r"\.(?:\s|$)|;")
+# Words that could name a day, other than a month-first date before a time: an
+# actual departure with no date of its own isn't read when any of them comes
+# between the scheduled time and the end of the actual time's sentence.
+WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+DAY_WORDS = re.compile(
+    rf"\b(?:{MONTH}|{WEEKDAY}|next|following|after|overnight|tomorrow|later|"
+    r"evening|night|afternoon|morning|days?|weeks?)\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,4}[/.-]\d{1,2}\b|\b(?:19|20)\d\d\b"
+)
+DATES = re.compile(rf"\b{DATE}")
 
 UNDER = (
     "The carrier's times show a delay of {delay}, from {scheduled} to {actual}, "
@@ -91,13 +107,13 @@ class Departures(NamedTuple):
 
 class Time(NamedTuple):
     """A time in a carrier's report: when, what the words before it name it,
-    whether it has a date of its own, and where its words run in the report, from
-    the end of the time before it to the end of its clause."""
+    whether it has a date of its own, and where it starts and ends in the report."""
 
     moment: datetime
     name: str | None
     dated: bool
-    words: slice
+    start: int
+    end: int
 
 
 class Finding(NamedTuple):
@@ -131,7 +147,9 @@ def clock(match: re.Match[str]) -> tuple[int, int]:
 
 def name_of(before: str, after: str) -> str | None:
     """What a time is, from the words since the last time and those just after it:
-    the scheduled departure, the actual one, or none."""
+    the scheduled departure, the actual one, or none. The words before it name it;
+    with none, it is the scheduled departure if the words straight after it say
+    that service was canceled."""
     names = list(NAMES.finditer(before))
     if names:
         return names[-1].lastgroup
@@ -148,10 +166,9 @@ def a_date(match: re.Match[str], year: int, last: date | None) -> date:
 
 
 def times_in(text: str, year: int) -> list[Time]:
-    """Each time in a carrier's report, on the date written before it, with what
-    names it and whether that date was written for it alone. A time before any
-    date, or a date that doesn't exist, raises a ValueError."""
-    text = text.lower()
+    """Each time in a carrier's report, given in lower case, on the date written
+    before it, with what names it and whether that date was written for it alone.
+    A time before any date, or a date that doesn't exist, raises a ValueError."""
     found: list[Time] = []
     day: date | None = None
     dated = False
@@ -166,16 +183,33 @@ def times_in(text: str, year: int) -> list[Time]:
             hour, minute = clock(match)
             name = name_of(text[since : match.start()], text[match.end() :])
             moment = datetime(day.year, day.month, day.day, hour, minute)
-            end = CLAUSE_END.search(text, match.end())
-            words = slice(since, end.start() if end else len(text))
-            found.append(Time(moment, name, dated, words))
+            found.append(Time(moment, name, dated, match.start(), match.end()))
             dated, since = False, match.end()
     return found
 
 
+def days_on(text: str, scheduled: Time, actual: Time) -> int | None:
+    """How many days after the scheduled day an actual departure with no date of
+    its own falls: 1 when its own sentence says the next day, else 0, or none when
+    any other words from the scheduled time to the end of the actual time's
+    sentence could name a day."""
+    end = SENTENCE_END.search(text, actual.end)
+    stop = end.start() if end else len(text)
+    ends = [found.end() for found in SENTENCE_END.finditer(text, 0, actual.start)]
+    own = max([scheduled.end, *ends])
+    next_day = NEXT_DAY.search(text, own, stop)
+    allowed = next_day.span() if next_day else (stop, stop)
+    for word in DAY_WORDS.finditer(text, scheduled.end, stop):
+        if not allowed[0] <= word.start() < word.end() <= allowed[1]:
+            return None
+    return 1 if next_day else 0
+
+
 def departures(text: str, year: int) -> Departures | None:
     """The scheduled and actual departures in a carrier's report, or none if it
-    doesn't give exactly those two times, in that order."""
+    doesn't give exactly those two times, in that order, on days it can be sure
+    of."""
+    text = text.lower()
     try:
         found = times_in(text, year)
     except ValueError:
@@ -184,9 +218,12 @@ def departures(text: str, year: int) -> Departures | None:
     if names != ["scheduled", "actual"]:
         return None
     scheduled, actual = found
-    moment = actual.moment
-    if not actual.dated and NEXT_DAY.search(text.lower()[actual.words]):
-        moment += timedelta(days=1)
+    if DATES.search(text, actual.end):
+        return None
+    days = 0 if actual.dated else days_on(text, scheduled, actual)
+    if days is None:
+        return None
+    moment = actual.moment + timedelta(days=days)
     if moment < scheduled.moment:
         return None
     return Departures(scheduled.moment, moment)
