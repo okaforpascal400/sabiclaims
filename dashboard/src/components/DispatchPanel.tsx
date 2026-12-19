@@ -16,6 +16,7 @@ import { ClaimLink } from "./ClaimLink";
 import { StateMessage } from "./StateMessage";
 import { ActionForm } from "./ActionForm";
 import { AgentsChoice, FIRST_CHOICE } from "./AgentsChoice";
+import { UnlessViewOnly } from "./ViewOnly";
 
 export function DispatchPanel() {
   const { data: dispatch, error } = useLoad(api.getLatestDispatch, REFRESH_MS);
@@ -27,13 +28,15 @@ export function DispatchPanel() {
         <h2 id="dispatch-title">Dispatch</h2>
         {dispatch && <RunChip status={dispatch.status} />}
       </div>
-      <ActionForm
-        label="Start a dispatch"
-        icon={<Play />}
-        action={() => api.startDispatch(agents)}
-      >
-        <AgentsChoice agents={agents} onChange={setAgents} />
-      </ActionForm>
+      <UnlessViewOnly>
+        <ActionForm
+          label="Start a dispatch"
+          icon={<Play />}
+          action={() => api.startDispatch(agents)}
+        >
+          <AgentsChoice agents={agents} onChange={setAgents} />
+        </ActionForm>
+      </UnlessViewOnly>
       {dispatch === undefined && <StateMessage error={error} />}
       {dispatch === null && (
         <StateMessage empty="No dispatch yet. Start one to work the waiting claims." />

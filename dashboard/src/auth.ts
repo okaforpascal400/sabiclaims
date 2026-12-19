@@ -19,6 +19,16 @@ export async function signIn(email: string, password: string): Promise<void> {
     );
 }
 
+// Takes up a session the backend signed in for, the demo login's, in place of
+// whoever was signed in here.
+export async function takeSession(session: {
+  access_token: string;
+  refresh_token: string;
+}): Promise<void> {
+  const { error } = await supabase.auth.setSession(session);
+  if (error) throw new Error(error.message);
+}
+
 // Signs the handler out of this browser only.
 export async function signOut(): Promise<void> {
   await supabase.auth.signOut({ scope: "local" });

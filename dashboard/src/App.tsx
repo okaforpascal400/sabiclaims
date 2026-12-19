@@ -5,6 +5,7 @@ import { StateMessage } from "./components/StateMessage";
 import { ChatPage } from "./pages/ChatPage";
 import { ClaimPage } from "./pages/ClaimPage";
 import { ConfigurationPage } from "./pages/ConfigurationPage";
+import { DemoPage } from "./pages/DemoPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { ImprovementPage } from "./pages/ImprovementPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -19,6 +20,7 @@ import {
   CHAT_PAGE,
   CLAIM_PAGE,
   CONFIGURATION,
+  DEMO,
   EVALUATION_PAGE,
   IMPROVEMENT,
   INSTRUCTIONS,
@@ -36,6 +38,7 @@ export function App() {
   return (
     <Routes>
       <Route path={SIGN_IN} element={<SignInPage />} />
+      <Route path={DEMO} element={<DemoPage />} />
       <Route
         element={
           <RequireHandler>

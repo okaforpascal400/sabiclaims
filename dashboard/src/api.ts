@@ -8,6 +8,7 @@ import type {
   WhatsAppMode,
 } from "./chat";
 import { post, request, requestFile, send } from "./connection";
+import type { DemoSession, Handler } from "./handler";
 import type {
   ConfirmationAnswer,
   Conversation,
@@ -178,14 +179,6 @@ export interface PreviousClaim {
   summary: string;
   outcome: string;
   amount_paid: number;
-}
-
-export interface Handler {
-  handler_id: string;
-  name: string;
-  role: string;
-  email: string;
-  can_approve_over_limit: boolean;
 }
 
 export interface Step {
@@ -486,6 +479,11 @@ const conversationPath = (conversationId: string) =>
   `${CONVERSATIONS}/${encodeURIComponent(conversationId)}`;
 
 export const api = {
+  // With no sign-in: the backend signs in as the demo login and hands it over.
+  startDemoSession: () =>
+    send<DemoSession>("POST", "/api/demo/session", undefined, () =>
+      Promise.resolve(undefined),
+    ),
   listClaims: () => request<ClaimSummary[]>(CLAIMS),
   getClaim: (claimId: string) => request<Claim>(claimPath(claimId)),
   listSteps: (claimId: string) =>

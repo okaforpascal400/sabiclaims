@@ -2,13 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import { App } from "./App";
-import type {
-  Claim,
-  ClaimSummary,
-  Handler,
-  Policy,
-  PreviousClaim,
-} from "./api";
+import type { Claim, ClaimSummary, Policy, PreviousClaim } from "./api";
+import type { Handler } from "./handler";
 import type { Settings, SettingsPage } from "./settings";
 
 // Stands in for the backend: answers "METHOD /path" with the JSON or the file
@@ -29,6 +24,7 @@ const dana: Handler = {
   role: "Senior Claims Handler",
   email: "dana.whitfield@undercover.example",
   can_approve_over_limit: true,
+  view_only: false,
 };
 
 export const marcus: Handler = {
@@ -37,6 +33,17 @@ export const marcus: Handler = {
   role: "Claims Handler",
   email: "marcus.oyelaran@undercover.example",
   can_approve_over_limit: false,
+  view_only: false,
+};
+
+// The live site's demo login, who may look at everything but change nothing.
+export const guest: Handler = {
+  handler_id: "HND-04",
+  name: "Guest Reviewer",
+  role: "Claims Handler",
+  email: "guest@undercover.example",
+  can_approve_over_limit: false,
+  view_only: true,
 };
 
 const startingSettings: Settings = {

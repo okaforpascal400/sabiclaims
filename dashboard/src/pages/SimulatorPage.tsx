@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Phone } from "../components/Phone";
 import { PageHeader } from "../components/PageHeader";
 import { StateMessage } from "../components/StateMessage";
+import { UnlessViewOnly } from "../components/ViewOnly";
 import { useLoad } from "../useLoad";
 import { api } from "../api";
 
@@ -36,7 +37,9 @@ export function SimulatorPage() {
   return (
     <>
       {header}
-      <Simulator />
+      <UnlessViewOnly>
+        <Simulator />
+      </UnlessViewOnly>
     </>
   );
 }

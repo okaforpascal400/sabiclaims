@@ -2,6 +2,7 @@ import { generatePath } from "react-router";
 
 // The routes of the pages, and the links to the pages that show one thing.
 export const SIGN_IN = "/sign-in";
+export const DEMO = "/demo";
 export const QUEUE = "/";
 // The page the Configuration page took the place of, which leads there.
 export const INSTRUCTIONS = "/instructions";

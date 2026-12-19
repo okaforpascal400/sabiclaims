@@ -4,6 +4,7 @@ import { signIn } from "../auth";
 import { ActionForm } from "../components/ActionForm";
 import { Brand } from "../components/Brand";
 import { PageHeader } from "../components/PageHeader";
+import { viewTheDemo } from "../demo";
 import { type SignInState, useSignedIn } from "../handler";
 import { QUEUE } from "../paths";
 
@@ -56,6 +57,14 @@ export function SignInPage() {
             />
           </label>
         </ActionForm>
+      </section>
+      <section className="panel sign-in-panel" aria-labelledby="demo-title">
+        <h2 id="demo-title">Just looking?</h2>
+        <p className="muted">
+          Look around as a guest. The demo login is view only: it can't change
+          anything or start the agent's work.
+        </p>
+        <ActionForm label="View the demo" action={viewTheDemo} />
       </section>
     </main>
   );

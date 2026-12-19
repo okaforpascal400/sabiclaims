@@ -6,6 +6,7 @@ import { REFRESH_MS, useLoad } from "../useLoad";
 import { RunChip } from "./Chips";
 import { FormError } from "./FormError";
 import { StateMessage } from "./StateMessage";
+import { UnlessViewOnly } from "./ViewOnly";
 
 // The intake evaluations, newest first: a handler starts one, which plays each
 // scripted customer in data/whatsapp/scenarios.json to the intake agent, and
@@ -25,21 +26,23 @@ export function IntakeEvaluations() {
         Each plays our scripted customers to the intake agent and scores, in
         code, the claim it makes of each chat.
       </p>
-      <div className="intake-start">
-        <button
-          type="button"
-          className="button"
-          disabled={start.sending}
-          onClick={() => {
-            void start.run().then((started) => {
-              if (started) reload();
-            });
-          }}
-        >
-          Start an intake evaluation
-        </button>
-      </div>
-      {start.error && <FormError>{start.error}</FormError>}
+      <UnlessViewOnly>
+        <div className="intake-start">
+          <button
+            type="button"
+            className="button"
+            disabled={start.sending}
+            onClick={() => {
+              void start.run().then((started) => {
+                if (started) reload();
+              });
+            }}
+          >
+            Start an intake evaluation
+          </button>
+        </div>
+        {start.error && <FormError>{start.error}</FormError>}
+      </UnlessViewOnly>
       {!evaluations && <StateMessage error={error} />}
       {evaluations?.length === 0 && (
         <StateMessage empty="No intake evaluations yet. Start one to score the intake agent." />

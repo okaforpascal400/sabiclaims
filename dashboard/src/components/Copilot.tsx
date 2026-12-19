@@ -14,7 +14,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Handler, api } from "../api";
+import { api } from "../api";
+import type { Handler } from "../handler";
 import {
   ASK_EVERY_MS,
   OPENING,

@@ -13,6 +13,7 @@ import { RunChip } from "../components/Chips";
 import { StateMessage } from "../components/StateMessage";
 import { ModelName } from "../components/ModelName";
 import { PageHeader } from "../components/PageHeader";
+import { UnlessViewOnly } from "../components/ViewOnly";
 import {
   agentsAtOnce,
   dateTime,
@@ -48,43 +49,45 @@ function StartEvaluation() {
   return (
     <section className="panel" aria-labelledby="start-title">
       <h2 id="start-title">Start an evaluation</h2>
-      <ActionForm
-        label="Start an evaluation"
-        icon={<Play />}
-        action={() => api.startEvaluation(evaluationSet, tiny, agents)}
-      >
-        <label>
-          Set
-          <select
-            value={evaluationSet}
-            onChange={(event) => {
-              const chosen = evaluationSets.find(
-                (set) => set === event.target.value,
-              );
-              if (chosen) setEvaluationSet(chosen);
-            }}
-          >
-            {evaluationSets.map((set) => (
-              <option key={set} value={set}>
-                {evaluationSetLabels[set]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Claims
-          <select
-            value={tiny ? "tiny" : "all"}
-            onChange={(event) => {
-              setTiny(event.target.value === "tiny");
-            }}
-          >
-            <option value="all">All 25</option>
-            <option value="tiny">The five tiny claims</option>
-          </select>
-        </label>
-        <AgentsChoice agents={agents} onChange={setAgents} />
-      </ActionForm>
+      <UnlessViewOnly>
+        <ActionForm
+          label="Start an evaluation"
+          icon={<Play />}
+          action={() => api.startEvaluation(evaluationSet, tiny, agents)}
+        >
+          <label>
+            Set
+            <select
+              value={evaluationSet}
+              onChange={(event) => {
+                const chosen = evaluationSets.find(
+                  (set) => set === event.target.value,
+                );
+                if (chosen) setEvaluationSet(chosen);
+              }}
+            >
+              {evaluationSets.map((set) => (
+                <option key={set} value={set}>
+                  {evaluationSetLabels[set]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Claims
+            <select
+              value={tiny ? "tiny" : "all"}
+              onChange={(event) => {
+                setTiny(event.target.value === "tiny");
+              }}
+            >
+              <option value="all">All 25</option>
+              <option value="tiny">The five tiny claims</option>
+            </select>
+          </label>
+          <AgentsChoice agents={agents} onChange={setAgents} />
+        </ActionForm>
+      </UnlessViewOnly>
     </section>
   );
 }
