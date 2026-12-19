@@ -10,8 +10,8 @@ A phrase it reads in error refers a claim to a handler; it never pays one."""
 
 import re
 
+from backend import referrals
 from backend.models import DecisionKind, DecisionRequest, NewStep
-from backend.money import dollars
 
 CLAIM = r"\b(?:the |this |your )?claim"
 # Words in an approval's reason that say the claim shouldn't be paid.
@@ -34,11 +34,6 @@ CHECK = "Decision check"
 REFERRED = (
     "Our checks found that the first decision on it and its reasons didn't agree."
 )
-KEPT = (
-    'The claim agent decided to {decision}{payout}, but its reason says "{words}". '
-    "Referred to a handler and not paid. The agent's section: {section}. "
-    "Its reason: {reason}"
-)
 
 
 def plain(text: str) -> str:
@@ -58,23 +53,10 @@ def disagreement(decision: DecisionKind, reason: str) -> str | None:
 
 def referral_for(request: DecisionRequest) -> DecisionRequest:
     """The referral a decision that disagrees with its reason becomes."""
-    return DecisionRequest(
-        decision=DecisionKind.REFER,
-        payout=0,
-        section=request.section,
-        reason=REFERRED,
-        decided_by=f"{CHECK}, on {request.decided_by}'s decision",
-    )
+    return referrals.referral_for(request, CHECK, REFERRED)
 
 
 def kept_step(request: DecisionRequest, words: str) -> NewStep:
     """The step that keeps the claim agent's decision and reason for the handler."""
-    payout = f" {dollars(request.payout)}" if request.payout else ""
-    content = KEPT.format(
-        decision=request.decision.value,
-        payout=payout,
-        words=words,
-        section=request.section,
-        reason=request.reason,
-    )
-    return NewStep(kind="decision_check", content=content, sources=[])
+    found = f'{referrals.agents_decision(request)}, but its reason says "{words}".'
+    return referrals.kept_step(request, found)

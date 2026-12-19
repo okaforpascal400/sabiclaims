@@ -9,7 +9,7 @@ from backend.models import DecisionKind
 from backend.tests.claim_requests import MAKER, pay, record_decision, start
 from backend.tests.rows import calculated
 from backend.tests.sign_in import signed_in
-from backend.tests.test_claim_updates import texts
+from backend.tests.updates import texts
 from backend.tests.whatsapp_claims import CLAIM, whatsapp_claim
 
 # The reason the claim agent gave for approving Tyler's trip delay in the live run.

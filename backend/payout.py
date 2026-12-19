@@ -103,7 +103,9 @@ def work_out_payout(
 ) -> Payout:
     """Work out the payout on an approved claim, step by step, and whether it needs
     a handler's sign-off."""
-    plan = next(plan for plan in plans.plans if plan.plan == policy.plan)
+    plan = plans.plan_of(policy)
+    if plan is None:
+        raise ValueError(f"Policy {policy.policy_id} is on no plan, {policy.plan}")
     limits = limits_for(policy, plan, plans)
     lines = request.lines
     calculation = [

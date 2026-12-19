@@ -463,6 +463,10 @@ class Plans(BaseModel):
     deductible_applies_to: list[Benefit]
     add_ons: list[AddOn]
 
+    def plan_of(self, policy: Policy) -> Plan | None:
+        """The plan a policy is on, or none if there's no such plan."""
+        return next((plan for plan in self.plans if plan.plan == policy.plan), None)
+
 
 class Line(BaseModel):
     description: str = Field(min_length=1)

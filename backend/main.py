@@ -17,6 +17,7 @@ from backend import (
     dashboard,
     decision_check,
     intake_evaluations,
+    waiting_period,
     whatsapp_settings,
 )
 from backend.calculation import (
@@ -461,19 +462,31 @@ def list_steps(claim_id: str, db: Database) -> list[Step]:
     return [Step(**row) for row in db.execute(query).mappings()]
 
 
+def checked(
+    db: Connection, row: RowMapping, request: DecisionRequest
+) -> tuple[DecisionRequest, NewStep | None]:
+    """The decision to record after the decision check and the waiting-period
+    check, and the step that says what a check found, if anything."""
+    if words := decision_check.disagreement(request.decision, request.reason):
+        referral = decision_check.referral_for(request)
+        return referral, decision_check.kept_step(request, words)
+    if request.decision != DecisionKind.APPROVE:
+        return request, None
+    claim = to_claim(row, sent_back_of(db, row["claim_id"]))
+    policy = find_policy(db, claim.policy_id)
+    return waiting_period.checked(request, claim, policy, plans(db))
+
+
 @app.post(
     "/api/claims/{claim_id}/decision",
     operation_id="record_decision",
     dependencies=[AgentKey],
 )
 def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Claim:
-    """Record a claim's decision once; one its own reason contradicts is referred."""
+    """Record a claim's decision once; one that fails a decision check is referred."""
     check_request(request)
     claim = find_claim(db, claim_id)
-    asked = request
-    words = decision_check.disagreement(request.decision, request.reason)
-    if words:
-        request = decision_check.referral_for(request)
+    request, check_step = checked(db, claim, request)
     payout = request.payout
     if claim["decision"] is not None:
         if (claim["decision"], claim["payout"]) == (request.decision, payout):
@@ -499,9 +512,8 @@ def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Cl
             approval_limit=limit,
         )
     )
-    if words:
-        step = decision_check.kept_step(asked, words)
-        add_step(db, claim_id, claim["thread_id"], step)
+    if check_step is not None:
+        add_step(db, claim_id, claim["thread_id"], check_step)
     if request.decision != DecisionKind.APPROVE:
         set_status(db, claim_id, Status.DECIDED)
     elif needs_sign_off(payout, limit):
