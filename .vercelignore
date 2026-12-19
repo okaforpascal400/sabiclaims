@@ -1,0 +1,12 @@
+# What the Vercel CLI uploads: only what the dashboard's build reads, never .env
+# or the rest of the repo.
+/*
+!/dashboard
+!/package.json
+!/package-lock.json
+!/vercel.json
+/dashboard/node_modules
+/dashboard/dist
+/dashboard/coverage
+**/*.test.ts
+**/*.test.tsx

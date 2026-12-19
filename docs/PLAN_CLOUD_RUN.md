@@ -92,9 +92,10 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 
 ### Phase 4: The dashboard on Vercel
 
-- [ ] `vercel.json` with `buildCommand: npm run build`, `outputDirectory: dashboard/dist` and a rewrite of `/api/(.*)` to `<backend>/api/$1`. Single-page paths then fall back to `index.html`.
-- [ ] Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_HIDE_COPILOT=true`.
-- [ ] Supabase Auth: add the Vercel domain to the Site URL and the redirect URLs.
+- [x] `vercel.json` with `buildCommand: npm run build`, `outputDirectory: dashboard/dist`, `installCommand: npm ci --ignore-scripts` (the `prepare` script's lefthook and Playwright have no place on Vercel) and a rewrite of `/api/:path*` to `https://undercover-backend-902517083775.europe-west3.run.app/api/:path*`. Every other path falls back to `index.html`, so a link like `/claims/CLM-1001` opens the app. `.vercelignore` uploads only `dashboard/`, `package.json`, `package-lock.json` and `vercel.json`, never `.env`.
+- [x] Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_HIDE_COPILOT=true`, for production, set with `vercel env add <name> production`. The built `copilotShown()` returns false.
+- [x] The project `undercover-live` on the personal Hobby scope `okafor-pascals-projects`, linked with `vercel link` (its `.vercel/` is in `.gitignore`) and deployed with `npx vercel deploy --prod --scope okafor-pascals-projects`. No Git repository is connected, so nothing deploys on a push. It serves at `https://undercover-live.vercel.app`, and `/api/health` there answers `{"status":"ok"}` from the backend.
+- [ ] Supabase Auth, under Authentication, URL Configuration: Site URL `https://undercover-live.vercel.app`, and add `https://undercover-live.vercel.app/**` to the redirect URLs, keeping `http://localhost:5173/**` for the laptop. Handlers sign in with an email and password, which sends them nowhere, so sign-in works without it; the Site URL is where Supabase's own emails, such as a password reset, send people.
 - [ ] Signing in as Dana Whitfield shows the queue, with no Copilot sidebar.
 
 ### Phase 5: End to end
