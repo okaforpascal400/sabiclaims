@@ -28,7 +28,7 @@ export function DemoPage() {
       </p>
       <section className="panel sign-in-panel">
         <PageHeader
-          title="The UnderCover demo"
+          title="The SabiClaims demo"
           lead="A view-only look at the claims platform."
         />
         {demo.error === undefined ? (

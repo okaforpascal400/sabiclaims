@@ -88,3 +88,12 @@ it("shows the header and nav while the handler loads", async () => {
   expect(screen.getByText("Loading...")).toBeDefined();
   expect(screen.queryByLabelText("Signed in")).toBeNull();
 });
+
+it("names the product, SabiClaims, with the demo's insurer beneath", async () => {
+  stubApi({ "GET /api/claims": [], "GET /api/dispatches/latest": null });
+  renderAt("/");
+  const brand = await screen.findByRole("link", { name: /^SabiClaims/ });
+  expect(brand.textContent).toBe(
+    "SabiClaimsDemo insurer: UnderCover Travel Insurance",
+  );
+});

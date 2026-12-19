@@ -174,11 +174,16 @@ p {
   color: var(--sea-green);
 }
 
-.tagline {
-  font-family: "Instrument Serif", serif;
-  font-style: italic;
+/* The product's name over the demo's insurer, in a smaller, quieter line. */
+.brand-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.brand-insurer {
+  font-size: 0.72rem;
   font-weight: 400;
-  font-size: 1.3rem;
   color: var(--sea-mist);
 }
 
