@@ -8,7 +8,8 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException
 from mangum import Mangum
-from sqlalchemy import Connection, RowMapping, delete, insert, select, update
+from sqlalchemy import Connection, RowMapping, delete, func, insert, select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend import (
     agent_api,
@@ -35,6 +36,7 @@ from backend.database import (
     claims,
     decisions,
     engine,
+    handlers,
     is_seeded,
     model_calls,
     now,
@@ -293,6 +295,25 @@ def add_step(db: Connection, claim_id: str, thread_id: str, step: NewStep) -> St
 def health() -> dict[str, str]:
     """Check that the backend is running."""
     return {"status": "ok"}
+
+
+DATABASE_OUT_OF_REACH = "The database can't be reached"
+
+
+# A daily Cloud Scheduler job calls this, so the free Supabase project, which
+# pauses after a week with no activity, never does. It's open, as it reads nothing
+# it gives back; Cloud Run's startup probe keeps to /api/health, which needs no
+# database.
+@app.get("/api/health/database", operation_id="check_database")
+def check_database() -> dict[str, str]:
+    """Run one real query on the database, to show it answers and keep it awake."""
+    try:
+        with engine().connect() as db:
+            db.execute(select(func.count()).select_from(handlers)).scalar_one()
+    except SQLAlchemyError as error:
+        log.warning("The database health check failed: %s", error)
+        raise HTTPException(503, DATABASE_OUT_OF_REACH) from error
+    return {"status": "ok", "database": "ok"}
 
 
 @app.get("/api/claims", operation_id="list_claims", dependencies=[HandlerOrAgent])
