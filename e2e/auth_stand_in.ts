@@ -1,4 +1,4 @@
-// Stands in for Supabase Auth in the end-to-end tests. It signs in our three
+// Stands in for Supabase Auth in the end-to-end tests. It signs in our
 // handlers with the test password, signing each access token with a key pair it
 // makes as it starts, and serves the public key for the backend to check them.
 // It answers the browser's cross-origin checks, since the dashboard calls it
