@@ -5,6 +5,7 @@ schema."""
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from urllib.parse import unquote
 
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import Connection, sql
@@ -19,6 +20,21 @@ CONNECTION_WAIT = 120
 # How long the pool waits for its first connection as it opens, so an agent that
 # can't reach the database says so well inside the app's 10-second call.
 OPEN_WAIT = 5
+# The live site's Supabase project, whose database only Cloud Run may open.
+LIVE_PROJECT = "ibdiyycdremyzmepbbcx"
+LIVE_DATABASE = (
+    f"DATABASE_URL names the live site's Supabase project, {LIVE_PROJECT}, which "
+    "only Cloud Run may open: put your own project's in .env"
+)
+
+
+def database_url() -> str:
+    """Return DATABASE_URL, refusing the live site's anywhere but on Cloud Run, which
+    sets K_SERVICE for every service."""
+    url = os.environ["DATABASE_URL"]
+    if LIVE_PROJECT in unquote(url).lower() and "K_SERVICE" not in os.environ:
+        raise RuntimeError(LIVE_DATABASE)
+    return url
 
 
 def open_checkpoint_pool() -> Pool:
@@ -34,7 +50,7 @@ def open_checkpoint_pool() -> Pool:
         "options": f"-c search_path={SCHEMA}",
     }
     pool = ConnectionPool[Connection[DictRow]](
-        os.environ["DATABASE_URL"],
+        database_url(),
         min_size=1,
         max_size=CONNECTIONS,
         timeout=CONNECTION_WAIT,

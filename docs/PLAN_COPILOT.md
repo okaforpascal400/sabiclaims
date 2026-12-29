@@ -107,7 +107,7 @@ The Copilot has no way to record a decision, so it can't approve a claim. The de
 Today the laptop's `.env` names the live site's Supabase project, so `npm run seed` on the laptop would drop and rebuild the live site's tables. After this phase the laptop can't reach the live database at all.
 
 **By hand, by Pascal**
-- A second free Supabase project, `sabiclaims-dev`, in Frankfurt like the live one, with sign-ups off and a user for Dana, Marcus and Priya.
+- A second free Supabase project, `sabiclaims-dev`, in Frankfurt like the live one, with sign-ups off and a user for Dana, Marcus, Priya and Pascal.
 - Four values in the laptop's `.env`: `DATABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `HANDLER_PASSWORD`. The live ones stay where the live site reads them, in Secret Manager and in Vercel.
 
 **In code, so a wrong `.env` can't undo it**
@@ -117,11 +117,11 @@ Today the laptop's `.env` names the live site's Supabase project, so `npm run se
 **Tests:** the live project refused on the laptop, through either pooler and for a seed; allowed on Cloud Run; any other project allowed; `deploy.sh`'s address and the refused project being the same one.
 
 **Success criteria**
-- [ ] `.env` holds no value of the live project's but the OpenRouter keys, which aren't Supabase's.
-- [ ] With the live project's name in `DATABASE_URL` and a made-up password, `npm run seed` is refused before it connects.
-- [ ] `npm run seed` fills the new project, and Dana, Marcus and Priya sign in on the laptop.
+- [x] `.env` holds no value of the live project's but the OpenRouter keys, which aren't Supabase's.
+- [x] With the live project's name in `DATABASE_URL` and a made-up password, `npm run seed` is refused before it connects.
+- [ ] `npm run seed` fills the new project, and Dana, Marcus, Priya and Pascal sign in on the laptop. Not yet: `.env` has the handlers' password where the database's belongs, so the seed can't connect. All four sign in through the new project, on a local SQLite database.
 - [ ] The live site's claims, read through its own API, are the same before and after that seed.
-- [ ] The live site still works: `/api/health/database` answers ok and the demo opens.
+- [x] The live site still works: `/api/health/database` answers ok and the demo opens.
 - [ ] Nothing in this phase writes to the live database.
 
 The free plan pauses a project after a week without activity. The laptop's may pause; restore it from the Supabase dashboard. The live one keeps its daily keep-alive.

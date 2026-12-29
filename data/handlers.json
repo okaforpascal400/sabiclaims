@@ -30,5 +30,13 @@
     "email": "guest@undercover.example",
     "can_approve_over_limit": false,
     "view_only": true
+  },
+  {
+    "handler_id": "HND-05",
+    "name": "Okafor Pascal",
+    "role": "Senior Claims Handler",
+    "email": "pascal.okafor@undercover.example",
+    "can_approve_over_limit": true,
+    "view_only": false
   }
 ]

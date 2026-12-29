@@ -85,6 +85,27 @@ def test_the_checkpoint_pool_settings(fakes):
         assert (saver.pool, saver.set_up) == (pool, True)
 
 
+@pytest.mark.parametrize(
+    "live",
+    [
+        f"postgresql://postgres.{checkpoints.LIVE_PROJECT}:x@pooler.example.com:5432/db",
+        f"postgresql://postgres.{checkpoints.LIVE_PROJECT}:x@pooler.example.com:6543/db",
+        f"postgresql://postgres:x@DB.{checkpoints.LIVE_PROJECT.upper()}.SUPABASE.CO/db",
+    ],
+    ids=["session pooler", "transaction pooler", "upper case"],
+)
+def test_the_live_database_is_opened_only_on_cloud_run(fakes, monkeypatch, live):
+    monkeypatch.setenv("DATABASE_URL", live)
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    with pytest.raises(RuntimeError) as refused:
+        checkpoints.open_checkpoint_pool()
+    assert str(refused.value) == checkpoints.LIVE_DATABASE
+    assert FakePool.opened == []
+    monkeypatch.setenv("K_SERVICE", "undercover-agent")
+    checkpoints.open_checkpoint_pool()
+    assert FakePool.opened[0].conninfo == live
+
+
 def test_a_pool_that_cant_reach_the_database_gives_up_as_it_opens(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/db")
     monkeypatch.setattr(checkpoints, "OPEN_WAIT", 0.5)

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import unquote
 
 from sqlalchemy import (
     JSON,
@@ -76,6 +77,12 @@ CONNECTIONS = 4
 CONNECTION_WAIT = 120
 NO_DATABASE_URL = (
     "DATABASE_URL isn't set, and a deployed app never falls back to SQLite"
+)
+# The live site's Supabase project, whose database only Cloud Run may open.
+LIVE_PROJECT = "ibdiyycdremyzmepbbcx"
+LIVE_DATABASE = (
+    f"DATABASE_URL names the live site's Supabase project, {LIVE_PROJECT}, which "
+    "only Cloud Run may open: put your own project's in .env"
 )
 # Tables of earlier versions, dropped before the others, since on Postgres a foreign
 # key of theirs would stop the tables they refer to being dropped.
@@ -734,8 +741,11 @@ def now_precisely() -> str:
 def database_url() -> URL:
     """Return Postgres at DATABASE_URL, through psycopg and in our own schema, or
     SQLite at UNDERCOVER_DB or undercover.db, which only the laptop and the tests
-    may use: deployed, the app refuses to open a database without DATABASE_URL."""
+    may use: deployed, the app refuses to open a database without DATABASE_URL. Off
+    Cloud Run it refuses the live site's, wherever the URL names its project."""
     if url := os.getenv("DATABASE_URL"):
+        if LIVE_PROJECT in unquote(url).lower() and not on_cloud_run():
+            raise RuntimeError(LIVE_DATABASE)
         postgres = make_url(url).set(drivername="postgresql+psycopg")
         return postgres.update_query_dict({"options": f"-c search_path={SCHEMA}"})
     if on_lambda() or on_cloud_run():

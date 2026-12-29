@@ -6,7 +6,9 @@
 # repository and the two service accounts if they're missing, but never a secret:
 # each secret a service file names must already be in Secret Manager.
 #
-#   VITE_SUPABASE_URL=https://<ref>.supabase.co bash deploy/deploy.sh
+# It deploys only with the live Supabase project's address, never the laptop's:
+#
+#   VITE_SUPABASE_URL=https://ibdiyycdremyzmepbbcx.supabase.co bash deploy/deploy.sh
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/.."
@@ -14,6 +16,7 @@ cd "$(dirname "$0")/.."
 PROJECT=undercover-live-pascal
 CONFIGURATION=undercover
 REGION=europe-west3
+LIVE_SUPABASE_URL=https://ibdiyycdremyzmepbbcx.supabase.co
 REPOSITORY=undercover
 BACKEND=undercover-backend
 AGENT=undercover-agent
@@ -24,6 +27,12 @@ FILLED_IN=(REGION BACKEND AGENT BACKEND_ACCOUNT AGENT_ACCOUNT BACKEND_IMAGE AGEN
 fail() {
   echo "deploy: $*" >&2
   exit 1
+}
+
+check_supabase() {
+  [[ -n ${VITE_SUPABASE_URL:-} ]] || fail "set VITE_SUPABASE_URL, the Supabase project's address"
+  [[ $VITE_SUPABASE_URL == "$LIVE_SUPABASE_URL" ]] \
+    || fail "VITE_SUPABASE_URL is '$VITE_SUPABASE_URL', not the live project's, '$LIVE_SUPABASE_URL'"
 }
 
 check_gcloud() {
@@ -40,7 +49,6 @@ secrets_of() {
 }
 
 check_inputs() {
-  [[ -n ${VITE_SUPABASE_URL:-} ]] || fail "set VITE_SUPABASE_URL, the Supabase project's address"
   [[ -z $(git status --porcelain) ]] || fail "commit or stash your changes first: the images are tagged with the commit"
   local secret
   for secret in $(secrets_of "${SERVICES[0]}"; secrets_of "${SERVICES[1]}"); do
@@ -90,6 +98,7 @@ deploy_service() {
     --member=allUsers --role=roles/run.invoker >/dev/null
 }
 
+check_supabase
 check_gcloud
 check_inputs
 TAG=$(git rev-parse --short HEAD)

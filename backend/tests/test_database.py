@@ -5,11 +5,33 @@ from sqlalchemy import Column, MetaData, Table, Text, inspect, select, update
 from sqlalchemy.pool import QueuePool
 
 from backend import dependencies
-from backend.database import NO_DATABASE_URL, RETIRED, claims, engine, location, seed
+from backend import seed as seed_command
+from backend.database import (
+    LIVE_DATABASE,
+    LIVE_PROJECT,
+    NO_DATABASE_URL,
+    RETIRED,
+    claims,
+    engine,
+    location,
+    seed,
+)
 from backend.main import app
 from backend.tests.dashboard_reads import read
 
 SUPABASE = "postgresql://postgres.ref:secret@pooler.example.com:5432/db"
+LIVE = {
+    "session pooler": f"postgresql://postgres.{LIVE_PROJECT}:x@pooler.example.com:5432/db",
+    "transaction pooler": (
+        f"postgresql://postgres.{LIVE_PROJECT}:x@pooler.example.com:6543/db"
+    ),
+    "direct": f"postgresql://postgres:x@db.{LIVE_PROJECT}.supabase.co:5432/db",
+    "upper case": f"postgresql://postgres:x@DB.{LIVE_PROJECT.upper()}.SUPABASE.CO/db",
+    "percent-encoded": (
+        f"postgresql://postgres%2E%{ord(LIVE_PROJECT[0]):X}{LIVE_PROJECT[1:]}"
+        ":x@pooler.example.com/db"
+    ),
+}
 
 
 def test_postgres_is_used_when_database_url_is_set(monkeypatch):
@@ -53,6 +75,22 @@ def test_deployed_with_database_url_the_app_uses_postgres(monkeypatch):
     monkeypatch.setenv("K_SERVICE", "undercover-backend")
     monkeypatch.setenv("DATABASE_URL", SUPABASE)
     assert engine().url.drivername == "postgresql+psycopg"
+
+
+@pytest.mark.parametrize("url", LIVE.values(), ids=LIVE.keys())
+def test_off_cloud_run_the_live_database_is_refused_for_a_seed_too(monkeypatch, url):
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    monkeypatch.setenv("DATABASE_URL", url)
+    for open_it in (engine, seed_command.main):
+        with pytest.raises(RuntimeError) as refused:
+            open_it()
+        assert str(refused.value) == LIVE_DATABASE
+
+
+def test_on_cloud_run_the_live_database_is_opened(monkeypatch):
+    monkeypatch.setenv("K_SERVICE", "undercover-backend")
+    monkeypatch.setenv("DATABASE_URL", LIVE["session pooler"])
+    assert engine().url.username == f"postgres.{LIVE_PROJECT}"
 
 
 @pytest.mark.parametrize("empty", [False, True])

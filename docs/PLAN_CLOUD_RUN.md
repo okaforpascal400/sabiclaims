@@ -38,7 +38,7 @@ The secrets go into Secret Manager by hand (Phase 2), never through a file in th
 
 | Setting | Backend | Agent | Kind | Value |
 |---|---|---|---|---|
-| `DATABASE_URL` | yes | — | secret `undercover-database-url` | Supabase session pooler, port 5432 (as in `.env`) |
+| `DATABASE_URL` | yes | — | secret `undercover-database-url` | Supabase session pooler, port 5432: the live project's, never `.env`'s |
 | `DATABASE_URL` | — | yes | secret `undercover-agent-database-url` | Supabase transaction pooler, port 6543 |
 | `OPENROUTER_API_KEY` | yes (the judge) | yes | secret `undercover-openrouter-api-key` | the OpenRouter key |
 | `UNDERCOVER_API_KEY` | yes | yes | secret `undercover-api-key` | a new random key for production, not the laptop's |
@@ -66,7 +66,7 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 - [x] `.dockerignore` and `.gcloudignore`, so `.env`, `*.db`, `.venv`, `node_modules` and the tests never leave the laptop or enter an image.
 - [x] `deploy/agent-service.yaml`: the agent with the context layer as its sidecar, one copy, CPU always on, 1 vCPU in all (0.75 the agent, 0.25 the context layer), `/ping` as its startup probe. `deploy/backend-service.yaml`: the backend, up to 3 copies, 1 GiB, `/api/health` as its startup probe. Each names its own secrets, and both are deployed the same way, with `gcloud run services replace`.
 - [x] `deploy/cloudbuild.yaml`: the three images, built in parallel on Cloud Build.
-- [x] `deploy/deploy.sh`: checks the gcloud configuration and project, the clean checkout and that each secret the service files name has an enabled version; creates the repository and the two service accounts if missing, letting each read only its own service's secrets; builds; fills in each service file and deploys the agent, then the backend. The region, repository and service names are written there alone. Not run yet.
+- [x] `deploy/deploy.sh`: checks the Supabase address is the live project's, the gcloud configuration and project, the clean checkout and that each secret the service files name has an enabled version; creates the repository and the two service accounts if missing, letting each read only its own service's secrets; builds; fills in each service file and deploys the agent, then the backend. The region, repository and service names are written there alone. Not run yet.
 - [x] `VITE_HIDE_COPILOT=true` leaves the Copilot's sidebar out of every page (`copilotShown()` in `dashboard/src/copilot.ts`), tested in `Copilot.test.tsx`.
 - [x] Deployed on Cloud Run or Lambda without `DATABASE_URL`, the backend refuses to open the database (`backend/database.py`), so on Cloud Run it doesn't start, tested in `test_database.py`.
 - [x] `deploy/tests/test_deploy.py` checks that each image installs only its group, that `deploy.sh` fills in every `${...}` the service files leave, the agent's scaling and the sidecar's missing port, and the ignore files. The images run as a user that isn't root.
@@ -75,7 +75,7 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 ### Phase 2: Accounts and secrets (by hand)
 
 - [x] Check: `gcloud config configurations list` shows `undercover` active, and `gcloud config get-value project` shows `undercover-live-pascal`. In Git Bash on Windows, gcloud needs `CLOUDSDK_PYTHON` set to its bundled `platform/bundledpython/python.exe`, or it finds the Microsoft Store's stand-in for Python.
-- [x] Create each secret from the table, its value given on standard input so it never sits in a file or the shell's history: `gcloud secrets create <name> --project=undercover-live-pascal --replication-policy=automatic --data-file=-`. The OpenRouter key is `.env`'s `OPENROUTER_API_KEY_CLOUD`, and the agent's database address is `.env`'s with port 6543.
+- [x] Create each secret from the table, its value given on standard input so it never sits in a file or the shell's history: `gcloud secrets create <name> --project=undercover-live-pascal --replication-policy=automatic --data-file=-`. The OpenRouter key is `.env`'s `OPENROUTER_API_KEY_CLOUD`, and the agent's database address is the live project's, never `.env`'s, with port 6543.
 - [x] Generate new `undercover-api-key` and `undercover-intake-key` values for production. They are only in Secret Manager: `gcloud secrets versions access latest --secret=undercover-api-key` reads one when a check needs it.
 - [x] Give Cloud Build's service account `roles/artifactregistry.writer` and `roles/logging.logWriter` if the first build is refused. It wasn't.
 - [x] `gcloud secrets list --project=undercover-live-pascal` shows the five secrets.
