@@ -45,7 +45,6 @@ from agent.copilot.app_api import ActionResult
 from agent.copilot.instructions import instructions_for
 from agent.copilot.tools import (
     COPILOT_TOOLS,
-    KINDS,
     MEMORY_TOOLS,
     CopilotContext,
 )
@@ -243,15 +242,16 @@ def signed_out(refusal: Exception) -> bool:
 def with_card(
     request: ToolCallRequest,
     execute: Callable[[ToolCallRequest], ToolMessage | Command],
+    why_failed: Callable[[Exception], str] = describe,
 ) -> ToolMessage | Command:
     """Run a tool with a card recorded as it starts and again when it ends. A
     refusal goes back to the model, its card keeping the bare reason, and any other
-    error marks the card failed and stops the turn. A pass the app no longer
-    accepts stops the turn at once: nothing more can be recorded with it, so the
-    card stays working and the app shows the turn working until it reads as
-    stopped. A tool the Copilot doesn't have is left to the ToolNode."""
+    error marks the card failed, with why_failed's words, and stops the turn. A pass
+    the app no longer accepts stops the turn at once: nothing more can be recorded
+    with it, so the card stays working and the app shows the turn working until it
+    reads as stopped. A tool the Copilot doesn't have is left to the ToolNode."""
     call = request.tool_call
-    if call["name"] not in KINDS:
+    if request.tool is None:
         return execute(request)
     context = cast(CopilotContext, request.runtime.context)
     card = cards.start(context, call["name"], call["args"])
@@ -268,7 +268,7 @@ def with_card(
             status="error",
         )
     except Exception as error:
-        cards.failed(context, card, describe(error))
+        cards.failed(context, card, why_failed(error))
         raise
     message = cast(ToolMessage, result)
     cards.done(context, card, message.text, sources_of(message))

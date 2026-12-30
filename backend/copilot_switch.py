@@ -13,21 +13,16 @@ from http import HTTPStatus
 import httpx
 from fastapi import HTTPException
 
+from backend import google_account
+
 # The agent's service by its full name, projects/.../locations/.../services/... Where
 # it isn't set, as on the laptop, the Copilot is never off.
 SERVICE = "UNDERCOVER_AGENT_SERVICE"
 ADMIN_API = "https://run.googleapis.com/v2"
-# Where Cloud Run tells a service about its own account.
-ACCOUNT = (
-    "http://metadata.google.internal/computeMetadata/v1/instance/"
-    "service-accounts/default"
-)
-TIMEOUT = 5
 KEPT_SECONDS = 30
 OFF = "The Copilot is off. Turn the agent on to use it."
 NOT_KNOWN = "The app can't tell whether the Copilot is on. Try again in a moment."
 
-google = httpx.Client(timeout=TIMEOUT)
 log = logging.getLogger(__name__)
 
 
@@ -42,16 +37,11 @@ class LastRead:
 last_read = LastRead()
 
 
-def token() -> str:
-    """An access token for the backend's own account."""
-    response = google.get(f"{ACCOUNT}/token", headers={"Metadata-Flavor": "Google"})
-    return response.raise_for_status().json()["access_token"]
-
-
 def minimum_copies(service: str) -> int:
     """The copies the service keeps running, which the API leaves out when it's 0."""
-    headers = {"Authorization": f"Bearer {token()}"}
-    response = google.get(f"{ADMIN_API}/{service}", headers=headers)
+    response = google_account.google.get(
+        f"{ADMIN_API}/{service}", headers=google_account.signed()
+    )
     template = response.raise_for_status().json()["template"]
     return template.get("scaling", {}).get("minInstanceCount", 0)
 

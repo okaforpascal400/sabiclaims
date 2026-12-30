@@ -1,7 +1,8 @@
 """The FastAPI dependencies the backend's routers share: the database, the gates on
 who may call each route (the agent with its key, a signed-in handler, either, or
 the intake side with its own key), the handler signed in, the Copilot with its pass,
-the view-only handler who may only read, and the senior handler an action needs."""
+the view-only handler who may only read, the demo's visitor, who may also write to
+the demo's Copilot, and the senior handler an action needs."""
 
 from collections.abc import Callable, Generator
 from typing import Annotated, NamedTuple
@@ -28,6 +29,8 @@ NOT_A_DEMO = "The demo login is closed"
 NOT_THE_COPILOTS = "The Copilot can't do this itself. It can only propose it."
 ANOTHER_CONVERSATION = "A Copilot pass reaches only its own conversation"
 ONLY_THE_COPILOTS = "Only the Copilot records its own turns"
+ONLY_LOOKS_UP = "The demo's Copilot only looks things up. It can't propose anything."
+ONLY_A_VISITORS = "Only a visitor to the demo, with a demo pass, can do this"
 VIEW_ONLY = "Demo login: view only. {name} can look at everything but change nothing."
 # The methods that only read, the one kind of request a view-only handler may send.
 READS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -94,11 +97,11 @@ def guest_with(token: str, db: Connection, method: str) -> Handler:
     valid, or a 403 if the guest isn't there or isn't view-only, so a pass never
     signs in anyone who can change things."""
     try:
-        handler_id = demo_pass.handler_of(token)
+        demo_pass.visitor_of(token)
     except demo_pass.NotAPass as error:
         raise HTTPException(401, NOT_SIGNED_IN, headers=BEARER_CHALLENGE) from error
-    row = db.execute(select(handlers).where(handlers.c.handler_id == handler_id))
-    handler = row.mappings().first()
+    query = select(handlers).where(handlers.c.handler_id == demo_pass.GUEST_ID)
+    handler = db.execute(query).mappings().first()
     if handler is None or not handler["view_only"]:
         raise HTTPException(403, NOT_A_DEMO)
     return only_reading(handler, method)
@@ -106,16 +109,18 @@ def guest_with(token: str, db: Connection, method: str) -> Handler:
 
 class TheCopilot(NamedTuple):
     """The Copilot as its pass lets it in: the handler it works for and the one
-    conversation it works in."""
+    conversation it works in, with the demo visitor it belongs to when it's the
+    demo's."""
 
     handler: Handler
     conversation_id: str
+    visitor_id: str | None
 
 
 def the_copilot_with(token: str, db: Connection) -> TheCopilot:
     """Return who a Copilot pass works for and where, or raise a 401 for a pass that
     isn't valid or whose handler is gone, or a 403 for a view-only handler, who
-    never gets one."""
+    never gets one but as a demo visitor, or a visitor's pass for anyone else."""
     try:
         allowed = copilot_pass.read(token)
     except copilot_pass.NotAPass as error:
@@ -124,7 +129,13 @@ def the_copilot_with(token: str, db: Connection) -> TheCopilot:
     row = db.execute(query).mappings().first()
     if row is None:
         raise HTTPException(401, NOT_SIGNED_IN, headers=BEARER_CHALLENGE)
-    return TheCopilot(only_reading(row, "POST"), allowed.conversation_id)
+    if allowed.visitor_id is None:
+        handler = only_reading(row, "POST")
+    elif row["view_only"]:
+        handler = Handler(**row)
+    else:
+        raise HTTPException(403, NOT_A_DEMO)
+    return TheCopilot(handler, allowed.conversation_id, allowed.visitor_id)
 
 
 def only_reading(handler: RowMapping, method: str) -> Handler:
@@ -168,6 +179,53 @@ def the_copilot(
     ):
         raise HTTPException(403, ONLY_THE_COPILOTS)
     return the_copilot_with(credentials.credentials, db)
+
+
+def the_handlers_copilot(
+    copilot: Annotated[TheCopilot, Depends(the_copilot)],
+) -> TheCopilot:
+    """Let through the Copilot working for a handler, who can confirm what it
+    proposes, and refuse the demo's with a 403."""
+    if copilot.visitor_id is not None:
+        raise HTTPException(403, ONLY_LOOKS_UP)
+    return copilot
+
+
+def the_visitor(
+    handler: Annotated[Handler, Depends(signed_in_handler)],
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+) -> str | None:
+    """Return the demo visitor a request comes from, or whose conversation the
+    Copilot's pass is for, or none for a handler's own sign-in."""
+    token = credentials.credentials
+    if demo_pass.is_a_pass(token):
+        return demo_pass.visitor_of(token)
+    if copilot_pass.is_a_pass(token):
+        return copilot_pass.read(token).visitor_id
+    return None
+
+
+class Visitor(NamedTuple):
+    """A visitor to the demo, signed in as the view-only guest."""
+
+    guest: Handler
+    visitor_id: str
+
+
+def a_visitor(
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+    db: Database,
+    key: Annotated[
+        str | None, Header(alias=API_KEY_HEADER, include_in_schema=False)
+    ] = None,
+) -> Visitor:
+    """Let through a visitor with a demo pass, to write to the demo's Copilot, and
+    refuse any other request with a 403, a handler's own sign-in included."""
+    token = credentials.credentials
+    if api_key.is_the_agents(key) or not demo_pass.is_a_pass(token):
+        raise HTTPException(403, ONLY_A_VISITORS)
+    guest = guest_with(token, db, "GET")
+    return Visitor(guest, demo_pass.visitor_of(token))
 
 
 def in_its_conversation(
@@ -220,13 +278,18 @@ def handler_or_agent(
 # route's dependencies: one only the agent's side calls, one both the dashboard
 # and the agent call, one only the dashboard calls, and one only the intake side
 # calls. A route that needs the handler takes SignedIn, or senior(action), as a
-# parameter instead, and one only the Copilot calls takes FromTheCopilot.
+# parameter instead, one only the Copilot calls takes FromTheCopilot, or
+# FromTheHandlersCopilot when the demo's may not, and one only a demo visitor calls
+# takes FromAVisitor.
 AgentKey = Depends(the_agent)
 IntakeKey = Depends(the_intake_side)
 HandlerOrAgent = Depends(handler_or_agent)
 SignedInHandler = Depends(signed_in_handler)
 SignedIn = Annotated[Handler, Depends(signed_in_handler)]
 FromTheCopilot = Annotated[TheCopilot, Depends(the_copilot)]
+FromTheHandlersCopilot = Annotated[TheCopilot, Depends(the_handlers_copilot)]
+FromAVisitor = Annotated[Visitor, Depends(a_visitor)]
+VisitorId = Annotated[str | None, Depends(the_visitor)]
 InItsConversation = Depends(in_its_conversation)
 
 

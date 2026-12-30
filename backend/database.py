@@ -366,8 +366,9 @@ runs = Table(
     # the agent's heartbeat.
     Column("heard_at", Text),
 )
-# One row, which a start of the agent's work updates first in its transaction, so
-# two starts at the same moment take turns.
+# A row for each thing done one at a time, which it updates first in its
+# transaction, so two at the same moment take turns: a start of the agent's work,
+# and a demo visitor's message to the Copilot.
 locks = Table(
     "locks",
     metadata,
@@ -375,6 +376,7 @@ locks = Table(
     Column("taken_at", Text),
 )
 AGENTS_WORK = "the agent's work"
+DEMO_MESSAGES = "the demo's messages"
 # The judge's grade of each copy in an evaluation, empty when it couldn't grade it.
 grades = Table(
     "grades",
@@ -430,6 +432,8 @@ conversations = Table(
     Column("title", Text, nullable=False),
     Column("turns", Integer, nullable=False),
     Column("created_at", Text, nullable=False),
+    # The demo visitor it belongs to, and none for a handler's own.
+    Column("visitor_id", Text, index=True),
 )
 # Each message to the Copilot and its answer: where the turn stands, how it ended,
 # and the card of a sign-off waiting for the handler's confirmation, with the held
@@ -461,7 +465,22 @@ copilot_turns = Table(
     # What came of the action, once the handler confirmed it and the app carried it
     # out.
     Column("confirmation_result", JSON),
+    # When the demo's Copilot started work on a visitor's turn, which it does once,
+    # and none for a handler's.
+    Column("taken_at", Text),
     UniqueConstraint("conversation_id", "number"),
+)
+# The demo visitors' messages to the Copilot, for its limits: the visitor, their
+# network address as a hash that changes daily, the UTC day, and the message's cost,
+# which is an amount set aside until its turn reports its own.
+demo_messages = Table(
+    "demo_messages",
+    metadata,
+    Column("turn_id", Text, primary_key=True),
+    Column("visitor_id", Text, nullable=False, index=True),
+    Column("address", Text, nullable=False),
+    Column("day", Text, nullable=False, index=True),
+    Column("cost", Float, nullable=False),
 )
 # The cards of a turn: each tool the Copilot called, what was asked and what came
 # back.
@@ -886,7 +905,9 @@ def seed(db: Engine) -> dict[str, int]:
         connection.execute(insert(claims), [waiting_claim(c) for c in claim_rows])
         seed_first_version(connection)
         connection.execute(insert(recipes).values(**FIRST_RECIPE, created_at=now()))
-        connection.execute(insert(locks).values(name=AGENTS_WORK))
+        connection.execute(
+            insert(locks), [{"name": AGENTS_WORK}, {"name": DEMO_MESSAGES}]
+        )
         labeled = seed_evaluations(connection)
         scenarios = seed_intake_scenarios(connection)
     return {

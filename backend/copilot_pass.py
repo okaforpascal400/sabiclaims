@@ -2,7 +2,7 @@
 lets the Copilot work for one handler in one conversation, in place of the handler's
 own sign-in, which never leaves the backend. A pass reads what its handler reads and
 records the Copilot's own turn; the gates in dependencies.py refuse it anything
-else."""
+else. A demo visitor's names the visitor, and can't propose an action either."""
 
 import os
 import secrets
@@ -36,10 +36,12 @@ class NotAPass(Exception):
 
 
 class Pass(NamedTuple):
-    """Who the Copilot works for, and the one conversation it works in."""
+    """Who the Copilot works for, and the one conversation it works in, with the
+    demo visitor it belongs to when it works for the guest."""
 
     handler_id: str
     conversation_id: str
+    visitor_id: str | None = None
 
 
 def key() -> str:
@@ -63,6 +65,8 @@ def issue(allowed: Pass, now: datetime | None = None) -> str:
         "iat": issued,
         "exp": issued + LIFETIME,
     }
+    if allowed.visitor_id:
+        claims["visitor"] = allowed.visitor_id
     return jwt.encode(claims, key(), algorithm=ALGORITHM, headers={"kid": KEY_ID})
 
 
@@ -86,4 +90,4 @@ def read(token: str) -> Pass:
         )
     except (jwt.PyJWTError, NoKey) as error:
         raise NotAPass(str(error)) from error
-    return Pass(claims["sub"], claims["conversation"])
+    return Pass(claims["sub"], claims["conversation"], claims.get("visitor"))

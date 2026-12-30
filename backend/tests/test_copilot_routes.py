@@ -86,7 +86,7 @@ def test_the_copilot_gets_a_pass_and_never_the_handlers_sign_in(
     own = token(DANA)
     conversation = start_conversation(dashboard, access_token=own).json()
     given = copilot_pass.read(copilot_calls[0]["copilot_pass"])
-    assert given == ("HND-01", conversation["conversation_id"])
+    assert given == ("HND-01", conversation["conversation_id"], None)
     assert own not in json.dumps(copilot_calls)
 
 

@@ -3,18 +3,22 @@ signed, or directly to the app."""
 
 import asyncio
 import json
+from datetime import timedelta
 from typing import cast
 
 import pytest
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from mcp.server.fastmcp import FastMCP
+from mcp.shared.exceptions import McpError
 
 from agent import api, checkpoints, direct, harness
-from agent.direct import CONTEXT_URL
+from agent.direct import CONTEXT_LAYER, CONTEXT_URL
 from agent.gateway import GATEWAY_URL, Gateway
 from agent.mcp_tools import McpTools
 from agent.routes import Target
 from agent.tests.gateway_stand_in import DENIED
+from agent.tests.local_server import serving
 from agent.tests.records import claim_of, payments_of
 from agent.tests.stubs import (
     agent_on,
@@ -209,6 +213,21 @@ def test_the_route_is_read_when_the_claim_agents_are_built(gateway, monkeypatch)
     assert isinstance(
         harness.claim_graphs(version, None, no_pool)().route, direct.Direct
     )
+
+
+def test_a_lookup_that_hangs_raises_in_time():
+    slow = FastMCP("slow", stateless_http=True)
+
+    @slow.tool()
+    async def lookup_term(term: str) -> str:
+        await asyncio.sleep(5)
+        return term
+
+    with serving(slow.streamable_http_app()) as address:
+        within = timedelta(seconds=1)
+        served = McpTools(CONTEXT_LAYER, f"{address}/mcp", within=within)
+        with pytest.raises(McpError, match="Timed out"):
+            served.call("lookup_term", {"term": "delay"})
 
 
 def test_an_mcp_call_leaves_the_main_threads_event_loop(gateway):

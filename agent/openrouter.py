@@ -1,5 +1,6 @@
 """The models the agent works with, through OpenRouter, with the key in
-OPENROUTER_API_KEY. Each model call's cost comes back in its usage."""
+OPENROUTER_API_KEY, or another the demo's Copilot names. Each model call's cost comes
+back in its usage."""
 
 import os
 from typing import NamedTuple
@@ -13,6 +14,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # records it. OpenAI's "none" is a real level of its own.
 NO_REASONING_EFFORT = "default"
 RETRIES = 5
+KEY = "OPENROUTER_API_KEY"
 
 
 # How long a claim agent's or the Copilot's model call may take before it's given
@@ -21,19 +23,25 @@ MODEL_TIMEOUT = 120
 
 
 def chat_model(
-    model: str, reasoning_effort: str, timeout: int = MODEL_TIMEOUT
+    model: str,
+    reasoning_effort: str,
+    timeout: int = MODEL_TIMEOUT,
+    *,
+    retries: int = RETRIES,
+    key: str = KEY,
 ) -> ChatOpenAI:
-    """A model on OpenRouter at a reasoning effort, giving up on a call after the
-    timeout in seconds and retrying it RETRIES times."""
+    """A model on OpenRouter at a reasoning effort, with the key in the setting named,
+    giving up on a call after the timeout in seconds and retrying it as many times as
+    retries says."""
     return ChatOpenAI(
         model=model,
         base_url=OPENROUTER_BASE_URL,
-        api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
+        api_key=SecretStr(os.environ[key]),
         reasoning_effort=(
             None if reasoning_effort == NO_REASONING_EFFORT else reasoning_effort
         ),
         timeout=timeout,
-        max_retries=RETRIES,
+        max_retries=retries,
     )
 
 

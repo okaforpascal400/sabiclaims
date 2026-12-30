@@ -190,7 +190,7 @@ def test_a_message_read_before_another_moved_the_conversation_on_is_refused(
     done(dashboard, conversation)
     dana = Handler(**read(dashboard, "/api/me").json())
     with engine().connect() as db:
-        as_read = owned(db, conversation_id, dana)
+        as_read = owned(db, conversation_id, dana, None)
     second = latest(send_message(dashboard, conversation_id).json())
     finish_turn(dashboard, second["turn_id"])
     with engine().connect() as db, pytest.raises(HTTPException) as refused:

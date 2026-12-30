@@ -32,6 +32,10 @@ def get_copilot_model(copilot_pass: str) -> dict[str, Any]:
     return call_as(copilot_pass, "GET", "/copilot/model")
 
 
+def start_turn(copilot_pass: str, turn_id: str) -> dict[str, Any]:
+    return call_as(copilot_pass, "POST", f"/copilot/turns/{turn_id}/start")
+
+
 class CardStart(TypedDict):
     """A card as a step starts: its tool, its kind, its main input and what was
     asked."""

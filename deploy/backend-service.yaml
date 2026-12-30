@@ -33,6 +33,13 @@ spec:
               value: ${VITE_SUPABASE_URL}
             - name: UNDERCOVER_AGENT
               value: ${AGENT_URL}
+            # The demo's Copilot, the queue that calls it, and the account it calls as.
+            - name: UNDERCOVER_DEMO_COPILOT
+              value: ${DEMO_COPILOT_URL}
+            - name: UNDERCOVER_DEMO_QUEUE
+              value: ${DEMO_QUEUE_NAME}
+            - name: UNDERCOVER_DEMO_QUEUE_ACCOUNT
+              value: ${DEMO_QUEUE_ACCOUNT}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -58,4 +65,10 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: undercover-demo-pass-key
+                  key: latest
+            # What the backend signs Copilot passes with, which only it ever reads.
+            - name: COPILOT_PASS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-copilot-pass-key
                   key: latest

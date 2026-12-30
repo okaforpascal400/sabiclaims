@@ -1,15 +1,16 @@
 """The Copilot's records in the app: each handler's conversations, their turns and
-each turn's cards. A conversation is found only for its own handler and takes one
-message at a time. A turn that has worked too long reads as stopped and stays
-stopped, refusing a late record. A turn proposes at most one action, whose card
-proposals.py fills in, and keeps the handler's answer and what came of it."""
+each turn's cards. A conversation is found only for its own handler, or its own
+visitor to the demo, and takes one message at a time. A turn that has worked too long
+reads as stopped and stays stopped, refusing a late record. A turn proposes at most one
+action, whose card proposals.py fills in, and keeps the handler's answer and what came
+of it."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import Connection, RowMapping, insert, select, update
+from sqlalchemy import Connection, RowMapping, delete, insert, select, update
 
 from backend import proposals
 from backend.database import (
@@ -17,6 +18,7 @@ from backend.database import (
     copilot_steps,
     copilot_turns,
     now_precisely,
+    stamp_precisely,
 )
 from backend.dependencies import TheCopilot
 from backend.models import (
@@ -39,6 +41,9 @@ TITLE_LENGTH = 120
 # A turn still working this long after it started, or after the handler answered
 # its confirmation, reads as stopped.
 STOPPED_AFTER = timedelta(minutes=20)
+# The demo's Copilot works a turn within one request, of 3 minutes at most, so one still
+# working this long after it was taken has stopped.
+TAKEN_STOPPED_AFTER = timedelta(minutes=4)
 CONVERSATION_NOT_FOUND = "Conversation {conversation_id} not found"
 TURN_NOT_FOUND = "Turn {turn_id} not found"
 STEP_NOT_FOUND = "Step {step_id} not found"
@@ -49,6 +54,7 @@ NOTHING_TO_CONFIRM = "Turn {number} isn't waiting for a confirmation"
 NO_SUCH_CONFIRMATION = "That confirmation isn't waiting for an answer"
 STEP_FINISHED = "Step {step_id} has finished"
 ONE_A_TURN = "Only one action can be proposed in a turn"
+TAKEN = "Turn {number} has been taken already"
 NOTHING_PROPOSED = "Turn {number} hasn't proposed anything"
 
 
@@ -64,11 +70,15 @@ def seconds_from(start: str, end: str) -> float:
 
 def status_of(turn: RowMapping) -> TurnStatus:
     """Where a turn stands: stopped when it is still working STOPPED_AFTER its
-    start, or the answer to its confirmation, and otherwise as recorded."""
+    start, or the answer to its confirmation, or TAKEN_STOPPED_AFTER the demo's
+    Copilot took it, and otherwise as recorded."""
     working_since = turn["answered_at"] or turn["started_at"]
+    allowed = STOPPED_AFTER
+    if turn["taken_at"]:
+        working_since, allowed = turn["taken_at"], TAKEN_STOPPED_AFTER
     if turn["status"] == TurnStatus.WORKING:
         since = datetime.now(UTC) - datetime.fromisoformat(working_since)
-        if since > STOPPED_AFTER:
+        if since > allowed:
             return TurnStatus.STOPPED
     return TurnStatus(turn["status"])
 
@@ -118,12 +128,15 @@ def steps_by_turn(db: Connection, turn_ids: list[str]) -> dict[str, list[Copilot
     return cards
 
 
-def owned(db: Connection, conversation_id: str, handler: Handler) -> RowMapping:
-    """Return one of the handler's own conversations, or raise a 404, as for a
-    conversation that isn't there."""
+def owned(
+    db: Connection, conversation_id: str, handler: Handler, visitor_id: str | None
+) -> RowMapping:
+    """Return one of the handler's own conversations, or the demo visitor's, or raise
+    a 404, as for a conversation that isn't there."""
     query = select(conversations).where(
         conversations.c.conversation_id == conversation_id,
         conversations.c.handler_id == handler.handler_id,
+        conversations.c.visitor_id == visitor_id,
     )
     row = db.execute(query).mappings().first()
     if row is None:
@@ -133,10 +146,14 @@ def owned(db: Connection, conversation_id: str, handler: Handler) -> RowMapping:
 
 
 def conversation(
-    db: Connection, conversation_id: str, handler: Handler
+    db: Connection,
+    conversation_id: str,
+    handler: Handler,
+    visitor_id: str | None = None,
 ) -> Conversation:
-    """One of the handler's conversations, with every turn and its cards."""
-    row = owned(db, conversation_id, handler)
+    """One of the handler's conversations, or the demo visitor's, with every turn and
+    its cards."""
+    row = owned(db, conversation_id, handler, visitor_id)
     query = (
         select(copilot_turns)
         .where(copilot_turns.c.conversation_id == conversation_id)
@@ -152,11 +169,16 @@ def conversation(
     )
 
 
-def conversations_of(db: Connection, handler: Handler) -> list[ConversationSummary]:
-    """The handler's conversations, newest first."""
+def conversations_of(
+    db: Connection, handler: Handler, visitor_id: str | None
+) -> list[ConversationSummary]:
+    """The handler's conversations, or the demo visitor's, newest first."""
     query = (
         select(conversations)
-        .where(conversations.c.handler_id == handler.handler_id)
+        .where(
+            conversations.c.handler_id == handler.handler_id,
+            conversations.c.visitor_id == visitor_id,
+        )
         .order_by(conversations.c.created_at.desc(), conversations.c.conversation_id)
     )
     return [ConversationSummary(**row) for row in db.execute(query).mappings()]
@@ -179,9 +201,11 @@ def add_turn(db: Connection, conversation_id: str, number: int, message: str) ->
     return turn_id
 
 
-def start(db: Connection, handler: Handler, message: str) -> tuple[str, str]:
-    """Start a conversation for the handler, titled with its first message, with
-    that message as its first turn, and return their ids."""
+def start(
+    db: Connection, handler: Handler, message: str, visitor_id: str | None = None
+) -> tuple[str, str]:
+    """Start a conversation for the handler, or the demo visitor, titled with its
+    first message, with that message as its first turn, and return their ids."""
     conversation_id = new_conversation_id()
     db.execute(
         insert(conversations).values(
@@ -190,6 +214,7 @@ def start(db: Connection, handler: Handler, message: str) -> tuple[str, str]:
             title=message[:TITLE_LENGTH],
             turns=1,
             created_at=now_precisely(),
+            visitor_id=visitor_id,
         )
     )
     return conversation_id, add_turn(db, conversation_id, 1, message)
@@ -215,10 +240,15 @@ def refuse_while_busy(turn: RowMapping) -> None:
 
 
 def next_turn(
-    db: Connection, conversation_id: str, handler: Handler, message: str
+    db: Connection,
+    conversation_id: str,
+    handler: Handler,
+    message: str,
+    visitor_id: str | None = None,
 ) -> str:
-    """Add a turn to one of the handler's conversations, and return its id."""
-    return add_after(db, owned(db, conversation_id, handler), message)
+    """Add a turn to one of the handler's conversations, or the demo visitor's, and
+    return its id."""
+    return add_after(db, owned(db, conversation_id, handler, visitor_id), message)
 
 
 def add_after(db: Connection, row: RowMapping, message: str) -> str:
@@ -251,6 +281,21 @@ def fail_untaken(db: Connection, turn_id: str, reason: str) -> None:
         )
         .values(status=TurnStatus.FAILED, failure=reason, finished_at=now_precisely())
     )
+
+
+def delete_visitors(db: Connection, before: datetime) -> None:
+    """Delete the conversations visitors to the demo started before a moment, with
+    their turns and cards, and no handler's."""
+    old = select(conversations.c.conversation_id).where(
+        conversations.c.visitor_id.is_not(None),
+        conversations.c.created_at < stamp_precisely(before),
+    )
+    turns = select(copilot_turns.c.turn_id).where(
+        copilot_turns.c.conversation_id.in_(old)
+    )
+    db.execute(delete(copilot_steps).where(copilot_steps.c.turn_id.in_(turns)))
+    db.execute(delete(copilot_turns).where(copilot_turns.c.conversation_id.in_(old)))
+    db.execute(delete(conversations).where(conversations.c.conversation_id.in_(old)))
 
 
 # The Copilot's own records of a turn.
@@ -297,6 +342,22 @@ def move(db: Connection, turn: RowMapping, **values: Any) -> None:
     )
     if moved.rowcount != 1:
         raise HTTPException(409, NOT_WORKING.format(number=turn["number"]))
+
+
+def take(db: Connection, turn: RowMapping) -> None:
+    """Record that the demo's Copilot starts work on a working turn, or raise a 409
+    when it already has, so a message the queue delivers twice is worked once."""
+    taken = db.execute(
+        update(copilot_turns)
+        .where(
+            copilot_turns.c.turn_id == turn["turn_id"],
+            copilot_turns.c.status == TurnStatus.WORKING,
+            copilot_turns.c.taken_at.is_(None),
+        )
+        .values(taken_at=now_precisely())
+    )
+    if taken.rowcount != 1:
+        raise HTTPException(409, TAKEN.format(number=turn["number"]))
 
 
 def turn_view(db: Connection, turn_id: str) -> CopilotTurn:
@@ -407,7 +468,7 @@ def waiting_turn(
     """Return the turn of one of the handler's conversations whose card was shown,
     if it is the one waiting for a confirmation, or raise a 404 or a 409, as for an
     older card or one answered already."""
-    turn = latest_turn(db, owned(db, conversation_id, handler))
+    turn = latest_turn(db, owned(db, conversation_id, handler, None))
     if turn["turn_id"] != turn_id:
         raise HTTPException(409, NO_SUCH_CONFIRMATION)
     if turn["status"] != TurnStatus.WAITING_FOR_CONFIRMATION:

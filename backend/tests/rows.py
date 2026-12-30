@@ -85,7 +85,13 @@ def everything_recorded():
         }
 
 
-COPILOTS_RECORDS = {"conversations", "copilot_turns", "copilot_steps"}
+COPILOTS_RECORDS = {
+    "conversations",
+    "copilot_turns",
+    "copilot_steps",
+    "demo_messages",
+    "locks",
+}
 
 
 def business():

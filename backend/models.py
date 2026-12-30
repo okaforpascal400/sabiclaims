@@ -959,9 +959,20 @@ class Improvement(BaseModel):
 # The Copilot's conversations and what the Copilot records of them.
 
 MESSAGE_LENGTH = 4000
+DEMO_MESSAGE_LENGTH = 500
 Message = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=MESSAGE_LENGTH),
+]
+
+
+# A visitor's message to the demo's Copilot, a type of its own: a max_length on a field
+# of type Message gives way to Message's own.
+DemoMessage = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=DEMO_MESSAGE_LENGTH
+    ),
 ]
 
 
@@ -1023,6 +1034,20 @@ MessageText = Annotated[
 
 class MessageRequest(BaseModel):
     message: Message = Field(description="The handler's message to the Copilot")
+
+
+class DemoMessageRequest(BaseModel):
+    message: DemoMessage = Field(
+        description="The visitor's message to the demo's Copilot"
+    )
+
+
+class DemoCopilot(BaseModel):
+    """The demo's Copilot as a visitor may use it."""
+
+    on: bool = Field(description="Whether the demo has a Copilot")
+    messages_left: int = Field(description="How many more the visitor may send")
+    message_length: int = Field(description="The most characters in a message")
 
 
 class ConfirmationRequest(BaseModel):
@@ -1109,6 +1134,10 @@ class CopilotTurn(BaseModel):
     confirmation_answer: ConfirmationAnswer | None
     canceled_because: str | None
     confirmation_result: ActionResult | None
+    taken_at: str | None = Field(
+        description="When the demo's Copilot started work on a visitor's message, "
+        "and null before then and for a handler's"
+    )
     steps: list[CopilotStep]
 
 

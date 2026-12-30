@@ -16,7 +16,9 @@ from backend.database import engine, handlers
 from backend.dependencies import (
     ANOTHER_CONVERSATION,
     API_KEY_HEADER,
+    NOT_A_DEMO,
     NOT_THE_COPILOTS,
+    ONLY_LOOKS_UP,
     ONLY_THE_COPILOTS,
     READS,
 )
@@ -32,7 +34,12 @@ from backend.tests.copilot_requests import (
     start_conversation,
     started,
 )
-from backend.tests.gates import COPILOT_OPERATIONS, HANDLER_OPERATIONS, OPEN
+from backend.tests.gates import (
+    COPILOT_OPERATIONS,
+    HANDLER_OPERATIONS,
+    OPEN,
+    PROPOSING,
+)
 from backend.tests.rows import everything_recorded
 from backend.tests.sign_in import (
     DANA,
@@ -44,6 +51,7 @@ from backend.tests.sign_in import (
 )
 
 DANAS = Pass("HND-01", "conversation-1")
+A_VISITORS = Pass("HND-04", "conversation-1", "visitor-1")
 # Every route that changes something but the Copilot's own records and those open to
 # anyone, read from the app itself, so one added later is here too.
 CHANGES = [
@@ -77,6 +85,16 @@ def test_a_pass_is_refused_every_change(client, dashboard, agent_calls, method, 
     held(client, "CLM-1003", 3750.0)
     before = everything_recorded()
     refused = dashboard.request(method, path, headers=pass_in("conversation-1"))
+    assert refused.status_code in {401, 403}
+    assert everything_recorded() == before
+    assert agent_calls == []
+
+
+@pytest.mark.parametrize(("method", "path"), CHANGES)
+def test_a_visitors_pass_is_refused_every_change(dashboard, agent_calls, method, path):
+    before = everything_recorded()
+    headers = bearer(copilot_pass.issue(A_VISITORS))
+    refused = dashboard.request(method, path, headers=headers)
     assert refused.status_code in {401, 403}
     assert everything_recorded() == before
     assert agent_calls == []
@@ -185,6 +203,20 @@ def test_a_view_only_handlers_pass_records_nothing(dashboard):
     path = f"{TURNS}/{latest(conversation)['turn_id']}/failure"
     refused = dashboard.post(path, json={"reason": "It broke"}, headers=headers)
     assert refused.status_code == 403
+
+
+@pytest.mark.parametrize("operation", sorted(PROPOSING))
+def test_a_visitors_pass_proposes_nothing(dashboard, operation):
+    method, path, body = COPILOT_OPERATIONS[operation]
+    headers = bearer(copilot_pass.issue(A_VISITORS))
+    refused = dashboard.request(method, path, json=body, headers=headers)
+    assert (refused.status_code, refused.json()["detail"]) == (403, ONLY_LOOKS_UP)
+
+
+def test_a_visitors_pass_for_anyone_but_the_guest_opens_nothing(dashboard):
+    headers = bearer(copilot_pass.issue(DANAS._replace(visitor_id="visitor-1")))
+    refused = dashboard.get("/api/claims", headers=headers)
+    assert (refused.status_code, refused.json()["detail"]) == (403, NOT_A_DEMO)
 
 
 @pytest.mark.parametrize("setting", ["K_SERVICE", "AWS_LAMBDA_FUNCTION_NAME"])

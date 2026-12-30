@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from backend import copilot_switch
+from backend import copilot_switch, google_account
 from backend.copilot_switch import NOT_KNOWN, OFF
 from backend.tests.copilot_requests import (
     answer,
@@ -39,7 +39,7 @@ def google(monkeypatch):
         return httpx.Response(stand_in.status, json=stand_in.service)
 
     client = httpx.Client(transport=httpx.MockTransport(respond))
-    monkeypatch.setattr(copilot_switch, "google", client)
+    monkeypatch.setattr(google_account, "google", client)
     monkeypatch.setattr(copilot_switch, "last_read", copilot_switch.LastRead())
     clock = SimpleNamespace(monotonic=lambda: stand_in.now)
     monkeypatch.setattr(copilot_switch, "time", clock)
@@ -105,7 +105,7 @@ def test_out_of_reach_a_message_is_refused(dashboard, google, monkeypatch):
         raise httpx.ConnectError("No route to Google")
 
     client = httpx.Client(transport=httpx.MockTransport(unreachable))
-    monkeypatch.setattr(copilot_switch, "google", client)
+    monkeypatch.setattr(google_account, "google", client)
     assert refusal(start_conversation(dashboard)) == (503, NOT_KNOWN)
 
 

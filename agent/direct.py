@@ -4,6 +4,7 @@ UNDERCOVER_CONTEXT, or on the laptop, unsigned."""
 
 import json
 import os
+from datetime import timedelta
 from typing import Any
 
 from agent import api
@@ -14,6 +15,8 @@ CONTEXT_URL = "UNDERCOVER_CONTEXT"
 CONTEXT_LAYER = "The context layer"
 # The context layer on the laptop, as uv run -m context serves it.
 LOCAL_CONTEXT = "http://127.0.0.1:8006/mcp"
+# Long for a lookup, which the context layer answers from memory.
+LOOKUP = timedelta(seconds=30)
 
 
 class Direct:
@@ -37,4 +40,5 @@ class Direct:
 def from_environment() -> Direct:
     """The direct route, with the context layer at UNDERCOVER_CONTEXT, read now, or
     on the laptop, whose tools it lists now."""
-    return Direct(McpTools(CONTEXT_LAYER, os.getenv(CONTEXT_URL, LOCAL_CONTEXT)))
+    address = os.getenv(CONTEXT_URL, LOCAL_CONTEXT)
+    return Direct(McpTools(CONTEXT_LAYER, address, within=LOOKUP))

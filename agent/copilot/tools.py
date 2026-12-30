@@ -15,7 +15,17 @@ from langchain.tools import BaseTool, ToolException, ToolRuntime, tool
 from langgraph.store.base import BaseStore
 
 from agent.app_terms import CHECK_DECIDES, INSTRUCTIONS_FOUND
-from agent.context_tools import CONTEXT_TOOLS, Lookup
+from agent.context_tools import (
+    CONTEXT_TOOLS,
+    Lookup,
+    describe_fields,
+    get_claim_rules,
+    get_plan,
+    lookup_term,
+    read_section,
+    search_documents,
+    search_reference_data,
+)
 from agent.copilot import app_api, memory, waiting
 from agent.copilot.actions import ACTIONS, Words
 from agent.copilot.app_api import CardKind
@@ -345,6 +355,32 @@ WORK_TOOLS: list[BaseTool] = [
 ]
 MEMORY_TOOLS: list[BaseTool] = [remember, list_notes, forget]
 COPILOT_TOOLS = CLAIM_TOOLS + CUSTOMER_TOOLS + CONTEXT_TOOLS + WORK_TOOLS + MEMORY_TOOLS
+# All the demo's Copilot has, named one by one, so a tool added above is never the
+# public's until it's added here too: lookups alone, with no action, note or wait.
+DEMO_TOOLS: list[BaseTool] = [
+    list_claims,
+    get_claim,
+    list_steps,
+    explain_referral,
+    what_needs_a_handler,
+    count_whatsapp_claims,
+    list_chats,
+    get_chat,
+    get_chat_for_claim,
+    find_customers,
+    get_customer,
+    get_policy,
+    get_latest_dispatch,
+    list_evaluations,
+    get_settings,
+    lookup_term,
+    describe_fields,
+    get_plan,
+    get_claim_rules,
+    search_reference_data,
+    search_documents,
+    read_section,
+]
 
 
 def kind_of_each(names: list[str], kind: CardKind) -> dict[str, CardKind]:

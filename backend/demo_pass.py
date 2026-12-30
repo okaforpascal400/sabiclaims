@@ -1,8 +1,11 @@
 """The demo pass: a short-lived token the backend signs with its own secret, which
 signs a visitor to the live site in as the Guest Reviewer, the view-only demo
-login, with no Supabase session at all. A pass can only ever mean the guest."""
+login, with no Supabase session at all. A pass can only ever mean the guest. Each has
+an id of its own, the visitor's, which keeps their conversations with the Copilot from
+other visitors and counts their messages."""
 
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -40,7 +43,13 @@ def issue(now: datetime | None = None) -> tuple[str, datetime]:
     """Sign a pass for the guest, and return it with the moment it expires."""
     issued = now or datetime.now(UTC)
     expires = issued + LIFETIME
-    claims = {"iss": ISSUER, "sub": GUEST_ID, "iat": issued, "exp": expires}
+    claims = {
+        "iss": ISSUER,
+        "sub": GUEST_ID,
+        "jti": str(uuid.uuid4()),
+        "iat": issued,
+        "exp": expires,
+    }
     token = jwt.encode(claims, key(), algorithm=ALGORITHM, headers={"kid": KEY_ID})
     return token, expires
 
@@ -53,8 +62,8 @@ def is_a_pass(token: str) -> bool:
         return False
 
 
-def handler_of(token: str) -> str:
-    """Return the handler a valid, unexpired pass signs in, always the guest, or
+def visitor_of(token: str) -> str:
+    """Return the id of the visitor a valid, unexpired pass signs in as the guest, or
     raise NotAPass."""
     try:
         claims = jwt.decode(
@@ -62,10 +71,10 @@ def handler_of(token: str) -> str:
             key(),
             algorithms=[ALGORITHM],
             issuer=ISSUER,
-            options={"require": ["exp", "iat", "iss", "sub"]},
+            options={"require": ["exp", "iat", "iss", "sub", "jti"]},
         )
     except (jwt.PyJWTError, NoDemo) as error:
         raise NotAPass(str(error)) from error
     if claims["sub"] != GUEST_ID:
         raise NotAPass(f"a pass for {claims['sub']}")
-    return GUEST_ID
+    return claims["jti"]

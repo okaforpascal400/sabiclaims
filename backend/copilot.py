@@ -16,6 +16,7 @@ from backend import (
     copilot_pass,
     copilot_service,
     copilot_switch,
+    demo_limits,
     proposals,
 )
 from backend.asking import commit_and_ask
@@ -23,9 +24,11 @@ from backend.copilot_pass import NoKey, Pass
 from backend.dependencies import (
     Database,
     FromTheCopilot,
+    FromTheHandlersCopilot,
     InItsConversation,
     SignedIn,
     SignedInHandler,
+    VisitorId,
 )
 from backend.free_models import model_or_free
 from backend.models import (
@@ -60,11 +63,14 @@ CONVERSATION = CONVERSATIONS + "/{conversation_id}"
 TURN = "/api/copilot/turns/{turn_id}"
 
 
-def pass_for(handler: Handler, conversation_id: str) -> str:
-    """A new pass for the Copilot to work for the handler in one conversation, or
-    raise a 503 when this app has no key to sign it with."""
+def pass_for(
+    handler: Handler, conversation_id: str, visitor_id: str | None = None
+) -> str:
+    """A new pass for the Copilot to work for the handler, or for a demo visitor as the
+    guest, in one conversation, or raise a 503 when this app has no key to sign it
+    with."""
     try:
-        return copilot_pass.issue(Pass(handler.handler_id, conversation_id))
+        return copilot_pass.issue(Pass(handler.handler_id, conversation_id, visitor_id))
     except NoKey as error:
         log.error("The Copilot has no pass: set %s", copilot_pass.SIGNING_SETTING)
         raise HTTPException(HTTPStatus.SERVICE_UNAVAILABLE, NOT_SET_UP) from error
@@ -85,9 +91,12 @@ def ask_for_the_turn(
 @router.get(
     CONVERSATIONS, operation_id="list_conversations", dependencies=[InItsConversation]
 )
-def list_conversations(handler: SignedIn, db: Database) -> list[ConversationSummary]:
+def list_conversations(
+    handler: SignedIn, visitor_id: VisitorId, db: Database
+) -> list[ConversationSummary]:
     """List the handler's own conversations with the Copilot, newest first."""
-    return conversations.conversations_of(db, handler)
+    # A demo visitor's are theirs alone, though every visitor is the same guest.
+    return conversations.conversations_of(db, handler, visitor_id)
 
 
 @router.post(CONVERSATIONS, operation_id="start_conversation", status_code=202)
@@ -105,10 +114,10 @@ def start_conversation(
     CONVERSATION, operation_id="get_conversation", dependencies=[InItsConversation]
 )
 def get_conversation(
-    conversation_id: str, handler: SignedIn, db: Database
+    conversation_id: str, handler: SignedIn, visitor_id: VisitorId, db: Database
 ) -> Conversation:
     """Get one of the handler's conversations, with each turn and its cards."""
-    return conversations.conversation(db, conversation_id, handler)
+    return conversations.conversation(db, conversation_id, handler, visitor_id)
 
 
 @router.post(CONVERSATION + "/messages", operation_id="send_message", status_code=202)
@@ -173,6 +182,13 @@ def get_copilot_model() -> CopilotModel:
     return CopilotModel(model=model, reasoning_effort=reasoning_effort)
 
 
+@router.post(TURN + "/start", operation_id="start_turn")
+def start_turn(turn_id: str, copilot: FromTheCopilot, db: Database) -> CopilotTurn:
+    """Record that the demo's Copilot starts work on a turn, which it does once."""
+    conversations.take(db, conversations.working_turn(db, turn_id, copilot))
+    return conversations.turn_view(db, turn_id)
+
+
 @router.post(TURN + "/steps", operation_id="start_copilot_step")
 def start_copilot_step(
     turn_id: str, request: CopilotStepRequest, copilot: FromTheCopilot, db: Database
@@ -202,6 +218,8 @@ def finish_turn(
 ) -> CopilotTurn:
     """Record the answer to a working turn, with its model calls and their cost."""
     conversations.finish(db, conversations.working_turn(db, turn_id, copilot), request)
+    if copilot.visitor_id is not None:
+        demo_limits.settle(db, turn_id, request.cost)
     return conversations.turn_view(db, turn_id)
 
 
@@ -209,7 +227,7 @@ def finish_turn(
 def propose_action(
     turn_id: str,
     proposal: ActionProposal,
-    copilot: FromTheCopilot,
+    copilot: FromTheHandlersCopilot,
     db: Database,
 ) -> Confirmation:
     """Propose a working turn's one action, and get the card the handler will see."""
@@ -220,7 +238,9 @@ def propose_action(
 
 
 @router.post(TURN + "/pause", operation_id="pause_turn")
-def pause_turn(turn_id: str, copilot: FromTheCopilot, db: Database) -> CopilotTurn:
+def pause_turn(
+    turn_id: str, copilot: FromTheHandlersCopilot, db: Database
+) -> CopilotTurn:
     """Show the handler the card a working turn proposed, and wait for them."""
     conversations.pause(db, conversations.working_turn(db, turn_id, copilot))
     return conversations.turn_view(db, turn_id)

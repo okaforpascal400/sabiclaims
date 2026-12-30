@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+from types import SimpleNamespace
 
 import httpx
 import jwt
@@ -19,6 +20,8 @@ from backend import (
     auth,
     copilot_service,
     copilot_switch,
+    demo_copilot,
+    demo_pass,
     judge,
     whatsapp,
     whatsapp_settings,
@@ -31,7 +34,7 @@ from backend.main import app
 from backend.tests.dashboard_build import stand_in_build
 from backend.tests.intake_requests import TEST_INTAKE_KEY
 from backend.tests.judging import JUDGE_URL, answer
-from backend.tests.sign_in import PUBLIC_KEYS, SUPABASE_URL
+from backend.tests.sign_in import PUBLIC_KEYS, SUPABASE_URL, TEST_SIGNING
 from backend.tests.whatsapp_requests import CLOUD_API, MetaStandIn
 
 # The agent's API key in the tests, which the backend and the agent share.
@@ -80,6 +83,9 @@ def no_aws(tmp_path, monkeypatch):
         copilot_service.COPILOT,
         copilot_service.RUNTIME,
         copilot_switch.SERVICE,
+        demo_copilot.COPILOT,
+        demo_copilot.QUEUE,
+        demo_copilot.QUEUE_ACCOUNT,
     )
     on_runtime = [name for name in os.environ if name.startswith(identity.PREFIX)]
     for name in (*ours, *on_runtime, "AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_REGION"):
@@ -222,6 +228,26 @@ def copilot_calls(copilot_answers):
         return httpx.Response(200, json={"accepted": True})
 
     copilot_answers(accept)
+    return calls
+
+
+@pytest.fixture
+def demo_calls(monkeypatch):
+    """Give the demo a Copilot, a stand-in on the laptop that takes each turn at once
+    and keeps its payload, and the app a secret to sign demo passes with."""
+    monkeypatch.setenv(demo_pass.SIGNING_SETTING, TEST_SIGNING)
+    monkeypatch.setenv(demo_copilot.COPILOT, "http://demo-copilot.test")
+    calls: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/ping":
+            calls.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(demo_copilot, "copilot", client)
+    at_once = SimpleNamespace(submit=lambda work, *inputs: work(*inputs))
+    monkeypatch.setattr(demo_copilot, "callers", at_once)
     return calls
 
 

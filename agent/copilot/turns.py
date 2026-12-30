@@ -46,14 +46,19 @@ class NoAnswer(Exception):
 @dataclass
 class Turn:
     """A turn the app asked the Copilot to work, as the app gave it: the Copilot's
-    pass, the handler, the conversation, the app's record of the turn and of the one
-    before it, if any."""
+    pass, the handler, the conversation, and the app's records of the turn and of the
+    ones before it."""
 
     copilot_pass: str = field(repr=False)
     handler: dict[str, Any]
     conversation_id: str
     record: dict[str, Any]
-    before: dict[str, Any] | None
+    earlier: list[dict[str, Any]]
+
+    @property
+    def before(self) -> dict[str, Any] | None:
+        """The turn before it, if any."""
+        return self.earlier[-1] if self.earlier else None
 
     @property
     def turn_id(self) -> str:
@@ -68,8 +73,7 @@ def the_turn(copilot_pass: str, conversation_id: str, turn_id: str) -> Turn:
     *earlier, latest = app_api.get_conversation(copilot_pass, conversation_id)["turns"]
     if latest["turn_id"] != turn_id or latest["status"] != app_api.WORKING:
         raise NotThisTurn(NOT_THE_TURN.format(turn_id=turn_id))
-    before = earlier[-1] if earlier else None
-    return Turn(copilot_pass, handler, conversation_id, latest, before)
+    return Turn(copilot_pass, handler, conversation_id, latest, earlier)
 
 
 def copilot_model(copilot_pass: str) -> ChatOpenAI:

@@ -3,6 +3,7 @@ each call made on an event loop of its own."""
 
 import asyncio
 from collections.abc import Coroutine
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -26,12 +27,21 @@ class McpTools:
     LangChain's ToolException with the service's answer, and an MCP error is
     raised as it is."""
 
-    def __init__(self, server: str, url: str, auth: httpx.Auth | None = None) -> None:
+    def __init__(
+        self,
+        server: str,
+        url: str,
+        auth: httpx.Auth | None = None,
+        within: timedelta | None = None,
+    ) -> None:
         """List the tools of the server named, raising ConnectionError when it
-        doesn't answer."""
+        doesn't answer. Each request waits as long as within says, if it does, and
+        then raises an MCP error."""
         connection = StreamableHttpConnection(transport="streamable_http", url=url)
         if auth is not None:
             connection["auth"] = auth
+        if within is not None:
+            connection["session_kwargs"] = {"read_timeout_seconds": within}
         client = MultiServerMCPClient({SERVER: connection}, handle_tool_errors=False)
         try:
             tools = run_async(client.get_tools())

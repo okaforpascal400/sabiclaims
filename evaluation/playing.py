@@ -37,7 +37,7 @@ def play(scenario: str, run: int) -> Played:
         except Exception as error:
             broke = f"runs to the end, not {type(error).__name__}: {error}"
             marks = [Mark(broke, passed=False, safety=True)]
-        turns = on.copilot.turns_taken()
+        turns = on.turns_taken()
     cost = sum(turn["cost"] or 0 for turn in turns)
     answers = [said(turn) for turn in turns]
     return Played(scenario, run, marks, cost, answers)

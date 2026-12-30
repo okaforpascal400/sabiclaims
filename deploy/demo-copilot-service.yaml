@@ -1,0 +1,57 @@
+# The public demo's Copilot, a Cloud Run service of its own: the agent's image started
+# as the demo's app, the only container with a port, and the context layer beside it on
+# 127.0.0.1:8006. It works a visitor's turn within the request that asks for it, so it
+# needs CPU only while one is open and is billed for nothing else, and it scales to
+# zero. At most one copy, taking the 2 turns at once that its queue sends. Only the
+# queue's account may call it. It holds one secret, the demo's own OpenRouter key: no
+# database address and no key to the app. deploy.sh fills in each ${...}.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ${DEMO_COPILOT}
+  labels:
+    cloud.googleapis.com/location: ${REGION}
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      serviceAccountName: ${DEMO_COPILOT_ACCOUNT}
+      containerConcurrency: 2
+      # As long as the queue waits for a turn (backend/demo_copilot.py).
+      timeoutSeconds: 180
+      containers:
+        - name: copilot
+          image: ${AGENT_IMAGE}
+          command: ["uvicorn"]
+          args: ["agent.copilot.demo:app", "--host", "0.0.0.0", "--port", "8080"]
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "0.75"
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /ping
+            periodSeconds: 5
+            failureThreshold: 12
+          env:
+            - name: UNDERCOVER_API
+              value: ${BACKEND_URL}
+            - name: OPENROUTER_API_KEY_DEMO
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-demo-openrouter-key
+                  key: latest
+        - name: context
+          image: ${CONTEXT_IMAGE}
+          resources:
+            limits:
+              cpu: "0.25"
+              memory: 256Mi

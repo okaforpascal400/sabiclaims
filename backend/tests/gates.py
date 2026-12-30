@@ -1,7 +1,8 @@
 """Who may call each of the backend's operations: anyone, the agent with its key, a
 signed-in handler or the agent, a signed-in handler alone, the Copilot with its
-pass, or the intake side with its own key."""
+pass, a visitor to the demo with a demo pass, or the intake side with its own key."""
 
+from backend.tests.demo_requests import DEMO, DEMO_CONVERSATIONS
 from backend.tests.settings_requests import STARTING
 
 ROUND = "/api/improvement/rounds/round-1"
@@ -186,6 +187,25 @@ COPILOT_OPERATIONS = {
     ),
     "pause_turn": ("POST", f"{TURN}/pause", None),
     "fail_turn": ("POST", f"{TURN}/failure", {"reason": "It broke"}),
+    "start_turn": ("POST", f"{TURN}/start", None),
+}
+
+# The two of them only a handler's Copilot may make, and never the demo's.
+PROPOSING = {"propose_action", "pause_turn"}
+
+# Every operation only a visitor to the demo calls, with a demo pass.
+VISITOR_OPERATIONS = {
+    "get_demo_copilot": ("GET", DEMO, None),
+    "start_demo_conversation": (
+        "POST",
+        DEMO_CONVERSATIONS,
+        {"message": "What needs a handler today?"},
+    ),
+    "send_demo_message": (
+        "POST",
+        f"{DEMO_CONVERSATIONS}/conversation-1/messages",
+        {"message": "And the latest dispatch?"},
+    ),
 }
 
 INTAKE_CHAT = "/api/intake/chats/chat-1"

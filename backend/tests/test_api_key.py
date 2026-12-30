@@ -24,6 +24,7 @@ from backend.tests.gates import (
     INTAKE_OPERATIONS,
     OPEN,
     SHARED_READS,
+    VISITOR_OPERATIONS,
 )
 from backend.tests.round_requests import create_round, propose_change, review
 from backend.tests.rows import count
@@ -39,6 +40,7 @@ SECURITY = {
     "the key or a sign-in": [{"APIKeyHeader": []}, {"HTTPBearer": []}],
     "a sign-in": [{"HTTPBearer": []}],
     "the Copilot's pass": [{"HTTPBearer": []}],
+    "a demo pass": [{"HTTPBearer": []}],
     "the intake key": [{"IntakeKeyHeader": []}],
 }
 GATES = {
@@ -47,6 +49,7 @@ GATES = {
     "the key or a sign-in": set(SHARED_READS),
     "a sign-in": set(HANDLER_OPERATIONS),
     "the Copilot's pass": set(COPILOT_OPERATIONS),
+    "a demo pass": set(VISITOR_OPERATIONS),
     "the intake key": set(INTAKE_OPERATIONS) | set(INTAKE_EVALUATION_OPERATIONS),
 }
 
