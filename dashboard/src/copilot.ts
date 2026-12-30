@@ -11,6 +11,7 @@ import {
   type CardKind,
   type Conversation,
   type CopilotTurn,
+  type ProposedAction,
   type TurnStatus,
   latestTurn,
 } from "./conversation";
@@ -32,10 +33,6 @@ export const CARD_KINDS: Record<CardKind, { icon: LucideIcon; label: string }> =
 export function copilotShown(): boolean {
   return import.meta.env.VITE_HIDE_COPILOT !== "true";
 }
-
-// The Copilot's step that signs off a claim, whose card shows how a sign-off
-// the handler confirmed went.
-export const SIGN_OFF = "sign_off_claim";
 
 // What this browser remembers of the sidebar for each handler: whether it is
 // open, and the conversation open in it.
@@ -119,46 +116,49 @@ export function smallPrint(turn: CopilotTurn): string {
   ].join(", ");
 }
 
-export const SIGNING_OFF = "Signing off";
-export const PAID = "Signed off and paid";
-export const NOT_SIGNED_OFF = "Not signed off";
+// Each action's card: what it asks before the handler answers, and its name
+// after.
+export const PROPOSALS: Record<ProposedAction, { ask: string; name: string }> =
+  {
+    sign_off_claim: { ask: "Sign off this payout?", name: "Sign-off" },
+    send_back_claim: { ask: "Send this claim back?", name: "Send back" },
+    start_dispatch: { ask: "Start a dispatch?", name: "Dispatch" },
+    start_evaluation: { ask: "Start an evaluation?", name: "Evaluation" },
+    check_success_criteria: {
+      ask: "Start an evaluation to check the success criteria?",
+      name: "Success criteria",
+    },
+    change_settings: { ask: "Change the settings?", name: "Settings change" },
+    reply_to_customer: {
+      ask: "Send this message on WhatsApp?",
+      name: "WhatsApp message",
+    },
+  };
+
+export const CARRYING_OUT = "Working on it";
 export const CANCELED = "Canceled";
+export const NOT_DONE = "Not done";
 export const NOT_KNOWN = "Not known";
-export const NEVER_BEGAN = "The Copilot stopped before it signed off.";
-export const MAY_HAVE_PAID =
-  "The Copilot stopped while signing off, so its page says whether it was paid.";
+export const MAY_HAVE_HAPPENED =
+  "This stopped partway, so check whether it was done.";
 
 export interface Outcome {
-  tone: "pending" | "paid" | "canceled" | "refused" | "unknown";
+  tone: "pending" | "done" | "canceled" | "refused" | "unknown";
   text: string;
   reason?: string | null;
 }
 
-// How a confirmation the handler answered went, read from the turn's own card
-// for the sign-off, the first after the answer, as a turn signs off once: paid
-// only once that card is done, never on an answer of Sign off alone; not signed
-// off when the app refused it or it never began; and not known when it began
-// but the turn ended without its result, since it may have paid.
+// How a confirmation the handler answered went, from the app's own record of
+// what it carried out: done only when the app says so, never on an answer of
+// Confirm alone, and not known when the turn ended with nothing recorded.
 export function outcomeOf(turn: CopilotTurn): Outcome {
   if (turn.confirmation_answer === "cancel")
     return { tone: "canceled", text: CANCELED, reason: turn.canceled_because };
-  const answeredAt = turn.answered_at ?? "";
-  const signOff = turn.steps.find(
-    (step) => step.tool === SIGN_OFF && step.started_at >= answeredAt,
-  );
-  if (signOff?.status === "done") return { tone: "paid", text: PAID };
-  if (signOff?.status === "refused")
-    return { tone: "refused", text: NOT_SIGNED_OFF, reason: signOff.reason };
-  if (turn.status === "working") return { tone: "pending", text: SIGNING_OFF };
-  if (signOff)
-    return {
-      tone: "unknown",
-      text: NOT_KNOWN,
-      reason: signOff.reason ?? MAY_HAVE_PAID,
-    };
-  return {
-    tone: "refused",
-    text: NOT_SIGNED_OFF,
-    reason: turn.failure ?? NEVER_BEGAN,
-  };
+  const result = turn.confirmation_result;
+  if (result?.status === "done") return { tone: "done", text: result.text };
+  if (result?.status === "refused")
+    return { tone: "refused", text: NOT_DONE, reason: result.text };
+  if (result) return { tone: "unknown", text: NOT_KNOWN, reason: result.text };
+  if (turn.status === "working") return { tone: "pending", text: CARRYING_OUT };
+  return { tone: "unknown", text: NOT_KNOWN, reason: MAY_HAVE_HAPPENED };
 }

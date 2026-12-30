@@ -36,7 +36,7 @@ function Cards({ steps }: Readonly<{ steps: CopilotStep[] }>) {
 }
 
 // One turn of a conversation: the handler's message, the Copilot's cards as it
-// takes each step, a confirmation card when a sign-off waits, and its answer,
+// takes each step, a confirmation card when an action waits, and its answer,
 // or what went wrong.
 export function CopilotTurn({
   turn,

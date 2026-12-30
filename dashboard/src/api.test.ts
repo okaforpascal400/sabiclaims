@@ -78,7 +78,7 @@ it("sends the Copilot a message or an answer with a renewed sign-in, and reads w
   });
   await api.startConversation("What needs me today?");
   await api.sendMessage(CONVERSATION_ID, "And tomorrow?");
-  await api.answerConfirmation(CONVERSATION_ID, "turn-1", "sign_off");
+  await api.answerConfirmation(CONVERSATION_ID, "turn-1", "confirm");
   await api.getConversation(CONVERSATION_ID);
   await api.listConversations();
   const headers = fetchMock.mock.calls.map(([, init]) =>

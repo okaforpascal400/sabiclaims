@@ -11,14 +11,32 @@ export type TurnStatus =
 export type CardKind =
   "claims" | "customers" | "context" | "work" | "memory" | "action";
 export type CardStatus = "working" | "done" | "refused" | "failed";
-export type ConfirmationAnswer = "sign_off" | "cancel";
+export type ConfirmationAnswer = "confirm" | "cancel";
 
-// A sign-off waiting for the handler's confirmation, from the app's records.
+// What the Copilot may propose. Nothing happens until the handler confirms it.
+export type ProposedAction =
+  | "sign_off_claim"
+  | "send_back_claim"
+  | "start_dispatch"
+  | "start_evaluation"
+  | "check_success_criteria"
+  | "change_settings"
+  | "reply_to_customer";
+
+// An action waiting for the handler's confirmation, from the app's records.
 export interface Confirmation {
-  claim_id: string;
-  customer_name: string;
-  payout: number;
-  reason: string;
+  action: ProposedAction;
+  claim_id: string | null;
+  facts: { label: string; value: string }[];
+  // A held decision's reason, or the whole note or message to send.
+  text: string | null;
+}
+
+// What came of an action the handler confirmed, as the app carried it out.
+export interface ActionResult {
+  status: "done" | "refused" | "unknown";
+  text: string;
+  run_id: string | null;
 }
 
 // A card: one tool the Copilot called, what was asked and what came back.
@@ -56,6 +74,7 @@ export interface CopilotTurn {
   failure: string | null;
   confirmation: Confirmation | null;
   confirmation_answer: ConfirmationAnswer | null;
+  confirmation_result: ActionResult | null;
   canceled_because: string | null;
   steps: CopilotStep[];
 }

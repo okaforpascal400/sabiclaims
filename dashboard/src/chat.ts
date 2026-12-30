@@ -12,7 +12,7 @@ export const chatStatuses = [
 export type ChatStatus = (typeof chatStatuses)[number];
 
 // The customer's text, photo, PDF, voice note or press of a button, or our
-// reply, summary, buttons or template.
+// reply, summary, buttons or template, or a handler's own message.
 export type MessageKind =
   | "text"
   | "photo"
@@ -22,7 +22,9 @@ export type MessageKind =
   | "reply"
   | "summary"
   | "buttons"
-  | "template";
+  | "template"
+  // A handler's own message, which they confirmed in the Copilot.
+  | "handler_reply";
 
 // What the intake side read from a photo or a PDF.
 export interface ReadDocument {

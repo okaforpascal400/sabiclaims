@@ -1,6 +1,11 @@
 import { screen, within } from "@testing-library/react";
 import { saveConversation } from "./copilot";
-import type { Conversation, CopilotStep, CopilotTurn } from "./conversation";
+import type {
+  Confirmation,
+  Conversation,
+  CopilotStep,
+  CopilotTurn,
+} from "./conversation";
 import { renderAt, stubApi } from "./testing";
 
 // Builds the Copilot's conversations, turns and cards for the tests, as the app
@@ -45,6 +50,7 @@ export function turn(changes: Partial<CopilotTurn> = {}): CopilotTurn {
     failure: null,
     confirmation: null,
     confirmation_answer: null,
+    confirmation_result: null,
     canceled_because: null,
     steps: [],
     ...changes,
@@ -61,11 +67,14 @@ export function conversation(...turns: CopilotTurn[]): Conversation {
 }
 
 // A turn waiting for Dana to confirm the sign-off of CLM-1003.
-export const confirmation = {
+export const confirmation: Confirmation = {
+  action: "sign_off_claim",
   claim_id: "CLM-1003",
-  customer_name: "Lena Fischer",
-  payout: 3750,
-  reason: "The hospital bill is covered under section 7.",
+  facts: [
+    { label: "Customer", value: "Lena Fischer" },
+    { label: "Amount", value: "$3,750.00" },
+  ],
+  text: "The hospital bill is covered under section 7.",
 };
 
 export function waiting(changes: Partial<CopilotTurn> = {}): CopilotTurn {

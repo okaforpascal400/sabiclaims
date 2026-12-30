@@ -1,9 +1,10 @@
 // Stands in for the Copilot's AgentCore app in the end-to-end tests: it answers
 // /ping and the health check, and takes each turn and each answer to a
 // confirmation the backend posts to /invocations, with no key. It then plays a
-// scripted turn through the backend with the handler's sign-in it was given:
-// it checks the sign-in with /api/me, stopping if it's refused, reads the
-// turn's message, records its cards and answers, as the Copilot does.
+// scripted turn through the backend with the pass it was given: it checks the
+// pass with /api/me, stopping if it's refused, reads the turn's message, records
+// its cards, proposes an action and answers, as the Copilot does. The backend
+// carries out what the handler confirms.
 import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 import { reply } from "./stand_in.ts";
@@ -12,7 +13,7 @@ interface Payload {
   operation: string;
   conversation_id: string;
   turn_id: string;
-  sign_in: string;
+  copilot_pass: string;
 }
 
 interface Turn {
@@ -20,7 +21,8 @@ interface Turn {
   message: string;
   confirmation_answer: string | null;
   canceled_because: string | null;
-  confirmation: { claim_id: string; payout: number } | null;
+  confirmation: { action: string; claim_id: string | null } | null;
+  confirmation_result: { status: string; text: string } | null;
 }
 
 const app = process.env.UNDERCOVER_API ?? "";
@@ -36,19 +38,19 @@ const SOURCE = {
 // isn't held, so the app refuses.
 const LINKED = "CLM-1009";
 const ANSWER = [
-  `I started a dispatch and looked at the wording. ${LINKED} is worth a look.`,
+  `I looked at the wording. ${LINKED} is worth a look.`,
   "",
   "| What | Where it stands |",
   "| --- | --- |",
-  "| The dispatch | Started with 3 claim agents |",
+  "| The wording | Trip delay, section 3 |",
   `| ${LINKED} | Not held, so it can't be sent back |`,
 ].join("\n");
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, STEP_MS));
 
-// Sends one request to the backend as the handler, with their sign-in.
-async function asTheHandler(
-  signIn: string,
+// Sends one request to the backend with the Copilot's pass.
+async function asTheCopilot(
+  pass: string,
   method: string,
   path: string,
   body?: object,
@@ -56,7 +58,7 @@ async function asTheHandler(
   const response = await fetch(`${app}/api${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${signIn}`,
+      Authorization: `Bearer ${pass}`,
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -74,8 +76,8 @@ async function card(
 ) {
   const turn = `/copilot/turns/${payload.turn_id}`;
   const asked = JSON.stringify({ input: started.input });
-  const { answer: made } = await asTheHandler(
-    payload.sign_in,
+  const { answer: made } = await asTheCopilot(
+    payload.copilot_pass,
     "POST",
     `${turn}/steps`,
     { ...started, asked },
@@ -90,8 +92,8 @@ async function card(
         reason: String(answer.detail),
         sources: [],
       };
-  await asTheHandler(
-    payload.sign_in,
+  await asTheCopilot(
+    payload.copilot_pass,
     "POST",
     `${turn}/steps/${String(made.step_id)}/finish`,
     result,
@@ -100,22 +102,22 @@ async function card(
 }
 
 async function finish(payload: Payload, answer: string) {
-  await asTheHandler(
-    payload.sign_in,
+  await asTheCopilot(
+    payload.copilot_pass,
     "POST",
     `/copilot/turns/${payload.turn_id}/finish`,
     { answer, model_calls: 3, cost: 0.0021 },
   );
 }
 
-// The turn the app asked about, read with the handler's sign-in once the app
-// says the sign-in is a handler's, as the Copilot checks it.
+// The turn the app asked about, read with the pass once the app says
+// whose it is, as the Copilot checks it.
 async function theTurn(payload: Payload): Promise<Turn> {
-  const me = await asTheHandler(payload.sign_in, "GET", "/me");
+  const me = await asTheCopilot(payload.copilot_pass, "GET", "/me");
   if (!me.ok)
-    throw new Error(`The sign-in was refused: ${String(me.answer.detail)}`);
-  const { answer } = await asTheHandler(
-    payload.sign_in,
+    throw new Error(`The pass was refused: ${String(me.answer.detail)}`);
+  const { answer } = await asTheCopilot(
+    payload.copilot_pass,
     "GET",
     `/copilot/conversations/${payload.conversation_id}`,
   );
@@ -126,24 +128,42 @@ async function theTurn(payload: Payload): Promise<Turn> {
   return turn;
 }
 
-// A message: a sign-off asked for pauses for the handler's confirmation; any
-// other gets a lookup, an action, a refusal and a formatted answer.
+// Proposes an action and pauses on its card, or records a card with the app's
+// refusal.
+async function propose(payload: Payload, action: { action: string }) {
+  const turn = `/copilot/turns/${payload.turn_id}`;
+  const pass = payload.copilot_pass;
+  const proposed = await asTheCopilot(pass, "POST", `${turn}/proposal`, action);
+  if (proposed.ok) {
+    await asTheCopilot(pass, "POST", `${turn}/pause`);
+    return;
+  }
+  await card(
+    payload,
+    { tool: action.action, kind: "action", input: LINKED },
+    () => Promise.resolve(proposed),
+  );
+}
+
+// A message: a sign-off or a dispatch asked for pauses for the handler's
+// confirmation; any other gets a lookup, a refusal and a formatted answer.
 async function takeTurn(payload: Payload) {
   const { message } = await theTurn(payload);
-  const asked = /sign off (CLM-\d{4})/i.exec(message);
-  if (asked) {
-    const claimId = asked[1];
+  const signOff = /sign off (CLM-\d{4})/i.exec(message);
+  if (signOff) {
+    const claimId = signOff[1];
     await card(
       payload,
       { tool: "get_claim", kind: "claims", input: claimId },
-      () => asTheHandler(payload.sign_in, "GET", `/claims/${claimId}`),
+      () => asTheCopilot(payload.copilot_pass, "GET", `/claims/${claimId}`),
     );
-    await asTheHandler(
-      payload.sign_in,
-      "POST",
-      `/copilot/turns/${payload.turn_id}/pause`,
-      { claim_id: claimId },
-    );
+    const action = { action: "sign_off_claim", claim_id: claimId };
+    await propose(payload, action);
+    return;
+  }
+  if (/work the queue/i.test(message)) {
+    const action = { action: "start_dispatch", agents: 3 };
+    await propose(payload, action);
     return;
   }
   await card(
@@ -152,48 +172,41 @@ async function takeTurn(payload: Payload) {
     () => Promise.resolve({ ok: true, answer: { title: "Trip delay" } }),
     [SOURCE],
   );
-  await card(
-    payload,
-    { tool: "start_dispatch", kind: "action", input: "3" },
-    () => asTheHandler(payload.sign_in, "POST", "/dispatches", { agents: 3 }),
-  );
-  await card(
-    payload,
-    { tool: "send_back_claim", kind: "action", input: LINKED },
-    () =>
-      asTheHandler(payload.sign_in, "POST", `/claims/${LINKED}/send-back`, {
-        note: "Check the receipts again.",
-      }),
-  );
+  const sendBack = {
+    action: "send_back_claim",
+    claim_id: LINKED,
+    note: "Check the receipts again.",
+  };
+  await propose(payload, sendBack);
   await pause();
   await finish(payload, ANSWER);
 }
 
 // The handler's answer to a confirmation, read from the app's record of the
-// turn: a Sign off signs the claim off as the handler, which pays it.
+// turn: a Confirm comes with what the app carried out, which is only passed on.
 async function answerConfirmation(payload: Payload) {
   const turn = await theTurn(payload);
-  const claimId = turn.confirmation?.claim_id ?? "";
-  if (turn.confirmation_answer !== "sign_off") {
+  const { action = "", claim_id: claimId } = turn.confirmation ?? {};
+  const result = turn.confirmation_result;
+  if (!result) {
     await finish(
       payload,
       turn.canceled_because
-        ? "The claim changed since the card was shown, so I canceled this sign-off without making a payment. Please ask again."
-        : `I haven't signed off ${claimId}. What would you like to do instead?`,
+        ? `${turn.canceled_because}, so I canceled this and nothing was done. Please ask again.`
+        : `I haven't signed off ${claimId ?? ""}. What would you like to do instead?`,
     );
     return;
   }
-  const paid = await card(
+  await card(
     payload,
-    { tool: "sign_off_claim", kind: "action", input: claimId },
-    () => asTheHandler(payload.sign_in, "POST", `/claims/${claimId}/sign-off`),
+    { tool: action, kind: "action", input: claimId ?? "" },
+    () =>
+      Promise.resolve({
+        ok: result.status === "done",
+        answer: { detail: result.text },
+      }),
   );
-  await finish(
-    payload,
-    paid
-      ? `Signed off and paid ${claimId}.`
-      : `I couldn't sign off ${claimId}.`,
-  );
+  await finish(payload, `${result.text}.`);
 }
 
 createServer((request, response) => {

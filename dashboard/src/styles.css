@@ -2038,18 +2038,20 @@ fieldset.panel legend + * {
   line-height: 1.2;
 }
 
-.confirmation-reason {
+.confirmation-text {
   margin: 0 0 14px;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--inset);
   color: var(--muted);
   font-size: 0.86rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
-/* On an answered card, which has the inset's fill, the reason takes the
+/* On an answered card, which has the inset's fill, the text takes the
    panel's. */
-.confirmation:not(.waiting) .confirmation-reason {
+.confirmation:not(.waiting) .confirmation-text {
   background: var(--panel);
 }
 
@@ -2070,7 +2072,7 @@ fieldset.panel legend + * {
   margin-top: 0.15em;
 }
 
-.confirmation-outcome.paid svg.lucide {
+.confirmation-outcome.done svg.lucide {
   color: var(--green-text);
 }
 

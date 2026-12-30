@@ -6,8 +6,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { CARD_KINDS, MAY_HAVE_PAID, NEVER_BEGAN } from "./copilot";
-import type { CardKind } from "./conversation";
+import { CARD_KINDS, MAY_HAVE_HAPPENED, PROPOSALS } from "./copilot";
+import type { CardKind, Confirmation, ProposedAction } from "./conversation";
 import {
   CONVERSATION_PATH,
   confirmation,
@@ -23,7 +23,7 @@ import {
 import { Refusal, renderAt, sent, stubApi } from "./testing";
 
 // The Copilot's cards in the sidebar: each step's card, the answer, formatted,
-// and the confirmation card a sign-off waits on, with how the sign-off went.
+// and the confirmation card an action waits on, with how the action went.
 
 afterEach(() => {
   cleanup();
@@ -173,16 +173,17 @@ it("shows the confirmation card from the app's records and answers its own turn"
     waiting({ turn_id: "turn-1", number: 2 }),
   );
   const card = within(
-    await screen.findByRole("region", { name: "Confirm the sign-off" }),
+    await screen.findByRole("region", { name: "Confirm: Sign-off" }),
   );
   expect(card.getByRole("link", { name: "CLM-1003" })).toBeDefined();
-  expect(card.getByText(confirmation.customer_name)).toBeDefined();
+  expect(card.getByText("Sign off this payout?")).toBeDefined();
+  expect(card.getByText("Lena Fischer")).toBeDefined();
   expect(card.getByText("$3,750.00")).toBeDefined();
-  expect(card.getByText(confirmation.reason)).toBeDefined();
-  fireEvent.click(card.getByRole("button", { name: "Sign off and pay" }));
+  expect(card.getByText(confirmation.text ?? "")).toBeDefined();
+  fireEvent.click(card.getByRole("button", { name: "Confirm" }));
   await waitFor(() => {
     expect(sent(fetchMock, `POST ${CONVERSATION_PATH}/confirmation`)).toEqual([
-      { turn_id: "turn-1", answer: "sign_off" },
+      { turn_id: "turn-1", answer: "confirm" },
     ]);
   });
   fireEvent.click(card.getByRole("button", { name: "Cancel" }));
@@ -197,115 +198,109 @@ it("shows the confirmation card from the app's records and answers its own turn"
 });
 
 const ANSWERED_AT = "2026-10-10T09:01:00.000+00:00";
-const signOff = (changes: Parameters<typeof step>[0]) =>
-  step({
-    tool: "sign_off_claim",
-    kind: "action",
-    input: "CLM-1003",
-    started_at: "2026-10-10T09:01:00.500+00:00",
-    ...changes,
-  });
+type Changes = Parameters<typeof turn>[0];
 
-async function outcomeFor(answered: Parameters<typeof turn>[0]) {
+async function outcomeFor(answered: Changes) {
   cleanup();
   showConversation(
     waiting({
       status: "working",
       answered_at: ANSWERED_AT,
-      confirmation_answer: "sign_off",
+      confirmation_answer: "confirm",
       ...answered,
     }),
   );
   return within(
-    await screen.findByRole("region", { name: "Confirm the sign-off" }),
+    await screen.findByRole("region", { name: "Confirm: Sign-off" }),
   );
 }
 
-it("says Signed off and paid only once the sign-off is done", async () => {
-  const outcomes: [Parameters<typeof turn>[0], string, string | undefined][] = [
-    [{}, "Signing off", undefined],
-    [
-      { steps: [signOff({ status: "working", finished_at: null })] },
-      "Signing off",
-      undefined,
-    ],
-    [
-      { steps: [signOff({ status: "done" })], status: "done" },
-      "Signed off and paid",
-      undefined,
-    ],
-    [
-      {
-        steps: [
-          signOff({
-            status: "refused",
-            reason: "Claim CLM-1003 is not waiting for sign-off",
-          }),
-        ],
-        status: "done",
-      },
-      "Not signed off",
-      "Claim CLM-1003 is not waiting for sign-off",
-    ],
-    [
-      { steps: [signOff({ status: "done", input: "CLM-1003, as asked" })] },
-      "Signed off and paid",
-      undefined,
-    ],
-    [
-      {
-        steps: [signOff({ status: "failed", reason: "It timed out" })],
-        status: "failed",
-        failure: "It timed out",
-      },
-      "Not known",
-      "It timed out",
-    ],
-    [
-      {
-        steps: [signOff({ status: "working", finished_at: null })],
-        status: "stopped",
-      },
-      "Not known",
-      MAY_HAVE_PAID,
-    ],
-    [
-      { status: "failed", failure: "The model refused" },
-      "Not signed off",
-      "The model refused",
-    ],
-    [{ status: "stopped" }, "Not signed off", NEVER_BEGAN],
-    [{ confirmation_answer: "cancel", status: "done" }, "Canceled", undefined],
-    [
-      {
-        confirmation_answer: "cancel",
-        canceled_because: "The claim changed since the card was shown",
-        status: "done",
-      },
-      "Canceled",
-      "The claim changed since the card was shown",
-    ],
-    [
-      {
-        steps: [
-          signOff({
-            status: "refused",
-            reason: "One sign-off a turn.",
-            started_at: "2026-10-10T09:00:30.000+00:00",
-          }),
-        ],
-      },
-      "Signing off",
-      undefined,
-    ],
-  ];
-  for (const [answered, outcome, reason] of outcomes) {
-    const card = await outcomeFor(answered);
-    const shown = card.getByRole("status");
-    expect(shown.textContent).toBe(reason ? `${outcome} ${reason}` : outcome);
-    expect(card.queryByRole("button", { name: "Sign off and pay" })).toBeNull();
-  }
+const result = (status: "done" | "refused" | "unknown", text: string) => ({
+  confirmation_result: { status, text, run_id: null },
 });
+const PAID = "Signed off and paid $3,750.00";
+const NOT_WAITING = "Claim CLM-1003 is not waiting for sign-off";
+const CLAIM_CHANGED = "The claim changed since the card was shown";
+// What each answered card says, and why, from the app's record alone.
+const OUTCOMES: [string, Changes, string][] = [
+  ["still being carried out", {}, "Working on it"],
+  ["done", result("done", PAID), PAID],
+  [
+    "done though the Copilot then stopped",
+    { ...result("done", PAID), status: "failed", failure: "It broke" },
+    PAID,
+  ],
+  [
+    "refused by the app",
+    { ...result("refused", NOT_WAITING), status: "done" },
+    `Not done ${NOT_WAITING}`,
+  ],
+  [
+    "not known",
+    { ...result("unknown", "The answer was lost"), status: "done" },
+    "Not known The answer was lost",
+  ],
+  [
+    "stopped with nothing recorded",
+    { status: "stopped" },
+    `Not known ${MAY_HAVE_HAPPENED}`,
+  ],
+  [
+    "a step that says done with nothing recorded",
+    {
+      status: "done",
+      steps: [step({ tool: "sign_off_claim", kind: "action" })],
+    },
+    `Not known ${MAY_HAVE_HAPPENED}`,
+  ],
+  ["canceled", { confirmation_answer: "cancel", status: "done" }, "Canceled"],
+  [
+    "canceled as it lapsed",
+    {
+      confirmation_answer: "cancel",
+      canceled_because: CLAIM_CHANGED,
+      status: "done",
+    },
+    `Canceled ${CLAIM_CHANGED}`,
+  ],
+];
+
+it.each(OUTCOMES)(
+  "says how an action went: %s",
+  async (_, answered, outcome) => {
+    const card = await outcomeFor(answered);
+    expect(card.getByRole("status").textContent).toBe(outcome);
+    expect(card.queryByRole("button", { name: "Confirm" })).toBeNull();
+  },
+);
+
+it.each(Object.keys(PROPOSALS) as ProposedAction[])(
+  "asks for Confirm before %s, and does nothing until it's pressed",
+  async (action) => {
+    const proposed: Confirmation = {
+      action,
+      claim_id: null,
+      facts: [{ label: "Claims", value: "26" }],
+      text: null,
+    };
+    const fetchMock = showConversation(waiting({ confirmation: proposed }));
+    const { ask, name } = PROPOSALS[action];
+    const card = within(
+      await screen.findByRole("region", { name: `Confirm: ${name}` }),
+    );
+    expect(card.getByText(ask)).toBeDefined();
+    expect(card.getByText("26")).toBeDefined();
+    expect(card.queryByRole("link")).toBeNull();
+    expect(card.getByRole("button", { name: "Cancel" })).toBeDefined();
+    const posts = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts()).toEqual([]);
+    fireEvent.click(card.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => {
+      expect(posts()).toHaveLength(1);
+    });
+  },
+);
 
 it("shows a refused answer on the card that was answered, and no other, and reads the conversation again", async () => {
   openedBefore();
@@ -325,13 +320,11 @@ it("shows a refused answer on the card that was answered, and no other, and read
     ),
   });
   renderAt("/settings");
-  await screen.findByRole("button", { name: "Sign off and pay" });
+  await screen.findByRole("button", { name: "Confirm" });
   const [earlier, waitingCard] = screen.getAllByRole("region", {
-    name: "Confirm the sign-off",
+    name: "Confirm: Sign-off",
   });
-  fireEvent.click(
-    within(waitingCard).getByRole("button", { name: "Sign off and pay" }),
-  );
+  fireEvent.click(within(waitingCard).getByRole("button", { name: "Confirm" }));
   expect(
     await within(waitingCard).findByText("The claim changed"),
   ).toBeDefined();

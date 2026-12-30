@@ -2,8 +2,8 @@ import { type Locator, type Page, expect, test } from "@playwright/test";
 import { decide, nextStarted, startClaim, started, stopTheWork } from "./api";
 
 // The Copilot's sidebar on every signed-in page, driving a stand-in for the
-// Copilot, which plays scripted turns through the backend with the handler's
-// sign-in.
+// Copilot, which plays scripted turns through the backend with the pass it was
+// given, and only proposes: the backend carries out what the handler confirms.
 
 test.afterEach(async ({ request }) => {
   await stopTheWork(request);
@@ -81,36 +81,47 @@ test("on a narrow window the sidebar opens over the page, below the header, and 
   ).toBeFocused();
 });
 
-test("the Copilot's steps show as cards, then its answer, and the page shows its action", async ({
-  page,
-  request,
-}) => {
+test("the Copilot's steps show as cards, then its answer", async ({ page }) => {
   await page.goto("/");
-  const before = (await started(request)).length;
   await ask(page, "What needs me today?");
   const copilot = sidebar(page);
   const lookup = copilot.locator(".card", { hasText: "read_section" });
   await expect(lookup).toContainText("policy_wording 3");
   await lookup.getByRole("button").click();
   await expect(lookup).toContainText("Policy administration, owned by");
-  const action = copilot.locator(".card", { hasText: "start_dispatch" });
-  await expect(action.getByLabel("Done")).toBeVisible();
-  await expect(action).toHaveClass(/card-action/);
   const refused = copilot.locator(".card", { hasText: "send_back_claim" });
   await expect(refused.getByText("Refused")).toBeVisible();
+  await expect(refused).toHaveClass(/card-action/);
   await expect(refused).toContainText(
     "Claim CLM-1009 is not waiting for sign-off",
   );
   await expect(copilot.getByRole("table")).toBeVisible();
   await expect(copilot.getByText("3 model calls, $0.0021")).toBeVisible();
+  await copilot.getByRole("link", { name: "CLM-1009" }).first().click();
+  await expect(page).toHaveURL("/claims/CLM-1009");
+});
+
+test("a dispatch the Copilot proposes starts only once Dana presses Confirm", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  const before = (await started(request)).length;
+  await ask(page, "Work the queue with 3 agents");
+  const card = page.getByRole("region", { name: "Confirm: Dispatch" });
+  await expect(card.getByText("Start a dispatch?")).toBeVisible();
+  await expect(card.getByText("Claim agents at once")).toBeVisible();
+  const dispatch = page.getByRole("region", { name: "Dispatch", exact: true });
+  await expect(dispatch.getByText("Running")).toHaveCount(0);
+  expect(await started(request)).toHaveLength(before);
+  await card.getByRole("button", { name: "Confirm" }).click();
+  await expect(card.getByRole("status")).toHaveText(/^Dispatch \d+ started$/);
   expect(await nextStarted(request, before)).toMatchObject({
     operation: "work_run",
   });
-  await expect(
-    page.getByRole("region", { name: "Dispatch" }).getByText("Running"),
-  ).toBeVisible();
-  await copilot.getByRole("link", { name: "CLM-1009" }).first().click();
-  await expect(page).toHaveURL("/claims/CLM-1009");
+  await expect(dispatch.getByText("Running")).toBeVisible();
+  const action = sidebar(page).locator(".card", { hasText: "start_dispatch" });
+  await expect(action.getByLabel("Done")).toBeVisible();
 });
 
 async function holdForSignOff(
@@ -133,7 +144,7 @@ test("a sign-off waits for Dana's confirmation, even after a reload, and pays on
   await holdForSignOff(request, "CLM-1008");
   await page.goto("/");
   await ask(page, "Sign off CLM-1008");
-  const card = page.getByRole("region", { name: "Confirm the sign-off" });
+  const card = page.getByRole("region", { name: "Confirm: Sign-off" });
   await expect(card.getByRole("link", { name: "CLM-1008" })).toBeVisible();
   await expect(card.getByText("Dorothy Gale")).toBeVisible();
   await expect(card.getByText("$1,350.00")).toBeVisible();
@@ -148,8 +159,10 @@ test("a sign-off waits for Dana's confirmation, even after a reload, and pays on
   );
   await page.reload();
   await expect(card.getByText("$1,350.00")).toBeVisible();
-  await card.getByRole("button", { name: "Sign off and pay" }).click();
-  await expect(card.getByRole("status")).toHaveText("Signed off and paid");
+  await card.getByRole("button", { name: "Confirm" }).click();
+  await expect(card.getByRole("status")).toHaveText(
+    "Signed off and paid $1,350.00",
+  );
   await page.goto("/claims/CLM-1008");
   await expect(
     page.getByText(/^Paid \$1,350\.00, signed off by Dana Whitfield at /),
@@ -163,7 +176,7 @@ test("Cancel leaves the claim held, and the answer says nothing was signed off",
   await holdForSignOff(request, "CLM-1011");
   await page.goto("/");
   await ask(page, "Sign off CLM-1011");
-  const card = page.getByRole("region", { name: "Confirm the sign-off" });
+  const card = page.getByRole("region", { name: "Confirm: Sign-off" });
   await card.getByRole("button", { name: "Cancel" }).click();
   await expect(card.getByRole("status")).toHaveText("Canceled");
   await expect(

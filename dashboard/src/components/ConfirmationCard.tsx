@@ -7,28 +7,26 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { type Outcome, outcomeOf } from "../copilot";
+import { type Outcome, PROPOSALS, outcomeOf } from "../copilot";
 import type {
   Confirmation,
   ConfirmationAnswer,
   CopilotTurn,
 } from "../conversation";
-import { money } from "../format";
 import { ClaimLink } from "./ClaimLink";
 import { FormError } from "./FormError";
 
 const ICONS: Record<Outcome["tone"], ReactNode> = {
   pending: <LoaderCircle className="spin" aria-hidden />,
-  paid: <CircleCheck aria-hidden />,
+  done: <CircleCheck aria-hidden />,
   canceled: <Ban aria-hidden />,
   refused: <CircleX aria-hidden />,
   unknown: <CircleHelp aria-hidden />,
 };
 
-// The card a sign-off waits on: the claim, the customer, the amount it will pay
-// and the agent's reason, all from our records, with Sign off and pay and
-// Cancel, which answer this turn's card and no other. Once answered, it shows
-// how the sign-off went.
+// The card an action the Copilot proposed waits on: what it will do and the
+// facts, all from our records, with Confirm and Cancel, which answer this
+// turn's card and no other. Once answered, it shows how the action went.
 export function ConfirmationCard({
   turn,
   confirmation,
@@ -44,34 +42,22 @@ export function ConfirmationCard({
 }>) {
   const waiting = turn.status === "waiting_for_confirmation";
   const outcome = waiting ? undefined : outcomeOf(turn);
+  const { ask, name } = PROPOSALS[confirmation.action];
   return (
     <section
       className={`confirmation${waiting ? " waiting" : ""}`}
-      aria-label="Confirm the sign-off"
+      aria-label={`Confirm: ${name}`}
     >
       <p className="confirmation-title">
         <ShieldCheck aria-hidden />
-        {waiting ? "Sign off this payout?" : "Sign-off"}
+        {waiting ? ask : name}
       </p>
-      <dl className="confirmation-facts">
-        <div>
-          <dt>Claim</dt>
-          <dd>
-            <ClaimLink claimId={confirmation.claim_id} />
-          </dd>
-        </div>
-        <div>
-          <dt>Customer</dt>
-          <dd>{confirmation.customer_name}</dd>
-        </div>
-        <div className="confirmation-amount">
-          <dt>Amount</dt>
-          <dd className="mono">{money(confirmation.payout)}</dd>
-        </div>
-      </dl>
-      <blockquote className="confirmation-reason">
-        {confirmation.reason}
-      </blockquote>
+      <Facts confirmation={confirmation} />
+      {confirmation.text && (
+        <blockquote className="confirmation-text">
+          {confirmation.text}
+        </blockquote>
+      )}
       {waiting && (
         <div className="confirmation-buttons">
           <button
@@ -79,10 +65,10 @@ export function ConfirmationCard({
             className="button"
             disabled={answering}
             onClick={() => {
-              onAnswer(turn.turn_id, "sign_off");
+              onAnswer(turn.turn_id, "confirm");
             }}
           >
-            Sign off and pay
+            Confirm
           </button>
           <button
             type="button"
@@ -107,5 +93,32 @@ export function ConfirmationCard({
         </p>
       )}
     </section>
+  );
+}
+
+// The claim the action is about, if any, and the facts the app gave, an amount
+// to pay the largest.
+function Facts({ confirmation }: Readonly<{ confirmation: Confirmation }>) {
+  const { claim_id: claimId, facts } = confirmation;
+  return (
+    <dl className="confirmation-facts">
+      {claimId && (
+        <div>
+          <dt>Claim</dt>
+          <dd>
+            <ClaimLink claimId={claimId} />
+          </dd>
+        </div>
+      )}
+      {facts.map(({ label, value }) => (
+        <div
+          key={label}
+          className={label === "Amount" ? "confirmation-amount" : undefined}
+        >
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

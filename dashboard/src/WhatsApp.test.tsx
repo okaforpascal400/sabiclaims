@@ -112,6 +112,23 @@ it("shows a chat's every message, each photo beside its document, and the flags"
   expect(screen.getByRole("link", { name: "CLM-1902" })).toBeTruthy();
 });
 
+it("says which messages a handler wrote", async () => {
+  const [first] = tylersChat.messages;
+  const reply = {
+    ...first,
+    direction: "out" as const,
+    kind: "handler_reply" as const,
+    text: "We have your receipt.",
+  };
+  stubApi({
+    "GET /api/whatsapp/chats/chat-1": { ...tylersChat, messages: [reply] },
+  });
+  renderAt("/whatsapp/chats/chat-1");
+  const messages = await panel("Messages");
+  expect(messages.getByText(/^UnderCover, from a handler at /)).toBeTruthy();
+  expect(messages.getByText("We have your receipt.")).toBeTruthy();
+});
+
 it("says when a chat isn't found", async () => {
   stubApi({});
   renderAt("/whatsapp/chats/chat-none");

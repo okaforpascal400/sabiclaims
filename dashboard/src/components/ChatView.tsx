@@ -20,14 +20,20 @@ export function ChatView({ chat }: Readonly<{ chat: Chat }>) {
           className={`bubble bubble-${message.direction}${flagged(message) ? " flagged" : ""}`}
         >
           <p className="bubble-from small muted">
-            {message.direction === "in" ? customer : "UnderCover"} at{" "}
-            {time(message.created_at)}
+            {senderOf(message, customer)} at {time(message.created_at)}
           </p>
           <MessageParts chatId={chat.chat_id} message={message} />
         </li>
       ))}
     </ol>
   );
+}
+
+function senderOf(message: ChatMessage, customer: string): string {
+  if (message.direction === "in") return customer;
+  return message.kind === "handler_reply"
+    ? "UnderCover, from a handler"
+    : "UnderCover";
 }
 
 function flagged(message: ChatMessage): boolean {
