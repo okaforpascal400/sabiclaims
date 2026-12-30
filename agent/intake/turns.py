@@ -141,6 +141,7 @@ def work(turn: Turn, start: Start, saver: BaseCheckpointSaver[Any]) -> None:
             turn.turn_id,
             tool_route.from_environment(),
             turn.submitted,
+            turn.record["handler_replies"],
         )
         graph.invoke(start(graph, config), config, context=context, durability="sync")
         tell_the_app(turn, graph.get_state(config))

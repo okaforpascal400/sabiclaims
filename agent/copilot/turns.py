@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -20,13 +20,17 @@ from agent.console import describe
 from agent.copilot import app_api
 from agent.copilot.graph import CopilotGraph, copilot_graph
 from agent.copilot.tools import CopilotContext
+from agent.json_text import as_json
 from agent.openrouter import chat_model
 
 log = logging.getLogger(__name__)
 
-STOPPED_STEP = "This step stopped before it finished"
+STOPPED_STEP = (
+    "This step stopped before it finished. Look up how things stand before you "
+    "rely on it"
+)
 NOT_THE_TURN = "Turn {turn_id} isn't the conversation's latest working turn"
-NOTHING_TO_RESUME = "No sign-off is waiting for an answer in this conversation"
+NOTHING_TO_RESUME = "Nothing is waiting for an answer in this conversation"
 NO_ANSWER = "The Copilot finished without an answer"
 
 Start = Callable[[CopilotGraph, RunnableConfig], dict[str, Any] | Command]
@@ -42,34 +46,36 @@ class NoAnswer(Exception):
 
 @dataclass
 class Turn:
-    """A turn the app asked the Copilot to work, as the app gave it: the handler's
-    sign-in, the handler, the conversation and the app's record of the turn."""
+    """A turn the app asked the Copilot to work, as the app gave it: the Copilot's
+    pass, the handler, the conversation, the app's record of the turn and of the one
+    before it, if any."""
 
-    sign_in: str = field(repr=False)
+    copilot_pass: str = field(repr=False)
     handler: dict[str, Any]
     conversation_id: str
     record: dict[str, Any]
+    before: dict[str, Any] | None
 
     @property
     def turn_id(self) -> str:
         return self.record["turn_id"]
 
 
-def the_turn(sign_in: str, conversation_id: str, turn_id: str) -> Turn:
-    """Ask the app who is signed in, before any model call, and read the
-    conversation with their sign-in, which the app finds only for its own handler.
-    The app refuses a sign-in it doesn't accept and another handler's conversation;
+def the_turn(copilot_pass: str, conversation_id: str, turn_id: str) -> Turn:
+    """Ask the app who the pass is for, before any model call, and read its
+    conversation. The app refuses a pass it doesn't accept and any other conversation;
     a turn that isn't the conversation's latest working one is refused here."""
-    handler = app_api.get_signed_in_handler(sign_in)
-    latest = app_api.get_conversation(sign_in, conversation_id)["turns"][-1]
+    handler = app_api.get_signed_in_handler(copilot_pass)
+    *earlier, latest = app_api.get_conversation(copilot_pass, conversation_id)["turns"]
     if latest["turn_id"] != turn_id or latest["status"] != app_api.WORKING:
         raise NotThisTurn(NOT_THE_TURN.format(turn_id=turn_id))
-    return Turn(sign_in, handler, conversation_id, latest)
+    before = earlier[-1] if earlier else None
+    return Turn(copilot_pass, handler, conversation_id, latest, before)
 
 
-def copilot_model(sign_in: str) -> ChatOpenAI:
+def copilot_model(copilot_pass: str) -> ChatOpenAI:
     """The model the app names for the Copilot, at its reasoning effort."""
-    named = app_api.get_copilot_model(sign_in)
+    named = app_api.get_copilot_model(copilot_pass)
     return chat_model(named["model"], named["reasoning_effort"])
 
 
@@ -79,13 +85,24 @@ def thread_of(conversation_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": conversation_id}, "max_concurrency": 1}
 
 
-def left_open(graph: CopilotGraph, config: RunnableConfig) -> list[ToolMessage]:
+def what_came_of(call: ToolCall, before: dict[str, Any] | None) -> ToolMessage:
+    """The answer to a call the turn before left open: what the app recorded of the
+    action the handler confirmed there, or that the step stopped."""
+    result = before and before["confirmation_result"]
+    if before and result and before["confirmation"]["action"] == call["name"]:
+        return ToolMessage(as_json(result), tool_call_id=call["id"])
+    return ToolMessage(STOPPED_STEP, tool_call_id=call["id"], status="error")
+
+
+def left_open(
+    graph: CopilotGraph, config: RunnableConfig, before: dict[str, Any] | None
+) -> list[ToolMessage]:
     """An answer for every tool call a stopped turn left open, so the model never
     sees a call without its answer."""
     messages = graph.get_state(config).values.get("messages", [])
     answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
     return [
-        ToolMessage(STOPPED_STEP, tool_call_id=call["id"], status="error")
+        what_came_of(call, before)
         for message in messages
         if isinstance(message, AIMessage)
         for call in message.tool_calls
@@ -94,18 +111,17 @@ def left_open(graph: CopilotGraph, config: RunnableConfig) -> list[ToolMessage]:
 
 
 def tell_the_app(turn: Turn, saved: StateSnapshot) -> None:
-    """Tell the app how the turn ended: paused on a claim, once the interrupt is
-    saved, or answered, with its model calls and their cost."""
+    """Tell the app how the turn ended: paused on the action it proposed, once the
+    interrupt is saved, or answered, with its model calls and their cost."""
     if saved.interrupts:
-        claim_id = saved.interrupts[0].value["claim_id"]
-        app_api.pause_turn(turn.sign_in, turn.turn_id, claim_id)
+        app_api.pause_turn(turn.copilot_pass, turn.turn_id)
         return
     values = saved.values
     answer = values["messages"][-1].text
     if not answer:
         raise NoAnswer(NO_ANSWER)
     app_api.finish_turn(
-        turn.sign_in, turn.turn_id, answer, values["model_calls"], values["cost"]
+        turn.copilot_pass, turn.turn_id, answer, values["model_calls"], values["cost"]
     )
 
 
@@ -114,13 +130,13 @@ def work(
 ) -> None:
     """Run the graph on the conversation's thread from a start, saving every step,
     with the Copilot's notes in the store, then tell the app how the turn ended. A
-    turn that raises is failed with the error in one line, unless its sign-in has run
+    turn that raises is failed with the error in one line, unless its pass has run
     out, when the app can't be told and the failure raises."""
     try:
-        graph = copilot_graph(copilot_model(turn.sign_in), saver, store)
+        graph = copilot_graph(copilot_model(turn.copilot_pass), saver, store)
         config = thread_of(turn.conversation_id)
         context = CopilotContext(
-            turn.sign_in,
+            turn.copilot_pass,
             turn.handler,
             turn.conversation_id,
             turn.turn_id,
@@ -130,7 +146,7 @@ def work(
         tell_the_app(turn, graph.get_state(config))
     except Exception as error:  # the turn fails, and nothing else
         log.warning("Turn %s failed: %s", turn.turn_id, describe(error))
-        app_api.fail_turn(turn.sign_in, turn.turn_id, describe(error))
+        app_api.fail_turn(turn.copilot_pass, turn.turn_id, describe(error))
 
 
 def take_turn(turn: Turn, saver: BaseCheckpointSaver[Any], store: BaseStore) -> None:
@@ -139,19 +155,20 @@ def take_turn(turn: Turn, saver: BaseCheckpointSaver[Any], store: BaseStore) -> 
 
     def start(graph: CopilotGraph, config: RunnableConfig) -> dict[str, Any]:
         message = HumanMessage(turn.record["message"])
-        return {"messages": [*left_open(graph, config), message]}
+        return {"messages": [*left_open(graph, config, turn.before), message]}
 
     work(turn, start, saver, store)
 
 
 def resume_of(record: dict[str, Any]) -> dict[str, Any]:
     """The handler's answer to the confirmation, read from the app's record of the
-    turn: Sign off, Cancel, or a Sign off the app took as a Cancel because the
-    claim changed."""
-    answer: dict[str, Any] = {"answer": record["confirmation_answer"]}
-    if record["canceled_because"]:
-        answer["changed"] = True
-    return answer
+    turn: Confirm with what came of the action, or Cancel, with why when the app
+    took a Confirm as one."""
+    return {
+        "answer": record["confirmation_answer"],
+        "canceled_because": record["canceled_because"],
+        "result": record["confirmation_result"],
+    }
 
 
 def waits_for_an_answer(graph: CopilotGraph, config: RunnableConfig) -> bool:
@@ -161,8 +178,8 @@ def waits_for_an_answer(graph: CopilotGraph, config: RunnableConfig) -> bool:
 
 
 def check_paused(turn: Turn, saver: BaseCheckpointSaver[Any]) -> None:
-    """Refuse a turn whose conversation has no sign-off waiting for an answer."""
-    graph = copilot_graph(copilot_model(turn.sign_in), saver, None)
+    """Refuse a turn whose conversation has nothing waiting for an answer."""
+    graph = copilot_graph(copilot_model(turn.copilot_pass), saver, None)
     if not waits_for_an_answer(graph, thread_of(turn.conversation_id)):
         raise NotThisTurn(NOTHING_TO_RESUME)
 

@@ -5,7 +5,7 @@ in its process, and hands the turn to turns.py on a thread of its own, which its
 /ping reports as busy until it ends. npm run dev serves it on 127.0.0.1:8081, and
 runtime/copilot.py runs it on AgentCore Runtime. Nothing happens as it's imported:
 it gets ready on its first request. It asks for no key: everything it does carries
-the handler's sign-in, which the app checks on every call."""
+the pass the app gave it for the turn, which the app checks on every call."""
 
 import logging
 import random
@@ -46,23 +46,23 @@ CREDENTIALS = ("OPENROUTER_API_KEY", "DATABASE_URL")
 app = BedrockAgentCoreApp()
 
 
-# A handler's sign-in, an access token in the characters a JWT uses, which a
+# The Copilot's pass for the turn, in the characters a JWT uses, which a
 # payload error names without its value and a repr leaves out.
-SignIn = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]+$", repr=False)]
+CopilotPass = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]+$", repr=False)]
 
 
 class TakeTurn(Operation):
     operation: Literal["take_turn"]
     conversation_id: str
     turn_id: str
-    sign_in: SignIn
+    copilot_pass: CopilotPass
 
 
 class AnswerConfirmation(Operation):
     operation: Literal["answer_confirmation"]
     conversation_id: str
     turn_id: str
-    sign_in: SignIn
+    copilot_pass: CopilotPass
 
 
 Payload = Annotated[
@@ -145,7 +145,9 @@ def hand_on(turn: turns.Turn, work: Callable[[], None]) -> None:
 
 def checked(request: TakeTurn | AnswerConfirmation) -> turns.Turn:
     """The turn the app asks for, checked with the app before any model call."""
-    return turns.the_turn(request.sign_in, request.conversation_id, request.turn_id)
+    return turns.the_turn(
+        request.copilot_pass, request.conversation_id, request.turn_id
+    )
 
 
 def take_turn(request: TakeTurn, pool: Pool) -> None:
@@ -156,7 +158,7 @@ def take_turn(request: TakeTurn, pool: Pool) -> None:
 
 def answer_confirmation(request: AnswerConfirmation, pool: Pool) -> None:
     """Carry a paused turn on with the answer the app recorded, refusing a turn with
-    no answer recorded or a conversation with no sign-off waiting."""
+    no answer recorded or a conversation with nothing waiting."""
     turn = checked(request)
     if turn.record["confirmation_answer"] is None:
         raise Refusal(NO_ANSWER.format(turn_id=turn.turn_id))
@@ -188,5 +190,5 @@ def invoke(payload: Any, context: RequestContext) -> dict[str, Any]:
         return start(request, pool)
     except (Refusal, turns.NotThisTurn) as refusal:
         return {"refused": str(refusal)}
-    except app_api.Refused as refused:  # the app's, such as a sign-in it refuses
+    except app_api.Refused as refused:  # the app's, such as a pass it refuses
         return {"refused": str(refused.detail)}

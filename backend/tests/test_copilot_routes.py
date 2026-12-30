@@ -2,8 +2,7 @@
 with no key, or behind the agent's service, with the agent's; or its runtime on
 AgentCore Runtime through boto3, in the conversation's session; what the handler gets
 when the Copilot takes a turn, refuses it, can't be reached, gives an error answer or
-doesn't answer in time; and the handler's sign-in kept out of botocore's report
-lines."""
+doesn't answer in time; and the Copilot's pass kept out of botocore's report lines."""
 
 import io
 import json
@@ -20,7 +19,7 @@ from botocore.exceptions import (
 )
 from sqlalchemy import select
 
-from backend import copilot_service, runtime_calls
+from backend import copilot_pass, copilot_service, runtime_calls
 from backend.copilot_service import NO_ANSWER, NOT_RUNNING
 from backend.database import copilot_turns, engine
 from backend.tests.agent_answers import answering, raising
@@ -73,18 +72,22 @@ def test_a_turn_is_committed_then_posted_to_the_copilot_with_no_key(
     assert "X-API-Key" not in request.headers
     assert set(request.extensions["timeout"].values()) == {10}
     payload = json.loads(request.content)
-    assert set(payload) == {"operation", "conversation_id", "turn_id", "sign_in"}
+    assert set(payload) == {"operation", "conversation_id", "turn_id", "copilot_pass"}
     assert payload["operation"] == "take_turn"
     assert payload["conversation_id"] == conversation["conversation_id"]
     assert payload["turn_id"] == latest(conversation)["turn_id"]
-    assert payload["sign_in"].count(".") == 2
+    assert payload["copilot_pass"].count(".") == 2
     assert found == [QUESTION]
 
 
-def test_the_sign_in_passed_on_is_the_handlers_own(dashboard, copilot_calls):
+def test_the_copilot_gets_a_pass_and_never_the_handlers_sign_in(
+    dashboard, copilot_calls
+):
     own = token(DANA)
-    assert start_conversation(dashboard, access_token=own).status_code == 202
-    assert copilot_calls[0]["sign_in"] == own
+    conversation = start_conversation(dashboard, access_token=own).json()
+    given = copilot_pass.read(copilot_calls[0]["copilot_pass"])
+    assert given == ("HND-01", conversation["conversation_id"])
+    assert own not in json.dumps(copilot_calls)
 
 
 def test_at_undercover_copilot_a_turn_goes_with_the_agents_key(
@@ -272,7 +275,9 @@ def test_the_runtime_route_writes_no_payload_to_the_logs_at_debug(
         runtime_calls.runtime_client.cache_clear()
     assert response.status_code == 202
     [body] = sent
-    assert own in body.decode()
+    given = json.loads(body)["copilot_pass"]
+    assert own not in body.decode()
     for name in ("botocore", "botocore.endpoint"):
         assert logging.getLogger(name).getEffectiveLevel() >= logging.INFO
-    assert [r for r in caplog.records if own in r.getMessage()] == []
+    logged = [r.getMessage() for r in caplog.records]
+    assert [line for line in logged if own in line or given in line] == []

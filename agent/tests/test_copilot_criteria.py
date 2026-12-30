@@ -1,5 +1,5 @@
-"""The success criteria we agreed, checked in code from an evaluation the Copilot
-runs, our settings and the app's count of payouts over the limit, and the turn's
+"""The success criteria we agreed, checked in code from an evaluation the handler
+confirms, our settings and the app's count of payouts over the limit, and the turn's
 whole answer written in code."""
 
 import threading
@@ -91,7 +91,7 @@ def check(copilot: Copilot, client, agent_calls, end) -> dict:
     test says, and return the turn."""
     playing = playing_the_evaluation_out(client, agent_calls, end)
     copilot.model = stub(call("check_success_criteria"))
-    [turn] = copilot.ask(CHECK)["turns"]
+    [turn] = copilot.confirmed(CHECK)["turns"]
     playing.join(10)
     return turn
 

@@ -458,6 +458,9 @@ copilot_turns = Table(
     Column("confirmation", JSON),
     Column("confirmation_answer", Text),
     Column("canceled_because", Text),
+    # What came of the action, once the handler confirmed it and the app carried it
+    # out.
+    Column("confirmation_result", JSON),
     UniqueConstraint("conversation_id", "number"),
 )
 # The cards of a turn: each tool the Copilot called, what was asked and what came

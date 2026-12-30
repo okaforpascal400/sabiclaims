@@ -1,7 +1,7 @@
 """The Copilot as the tests drive it: a handler sends a message, or answers a
 confirmation, through the app as the sidebar does; the app asks the stand-in for the
 Copilot, which keeps the payload; and the test has the Copilot work that turn as
-its entry point would, with the sign-in the app passed on, on a stub model, saving
+its entry point would, with the pass the app gave it, on a stub model, saving
 its state in memory."""
 
 import time
@@ -43,8 +43,10 @@ class Copilot:
     model: StubModel = field(default_factory=stub)
     saver: InMemorySaver = field(default_factory=InMemorySaver)
     store: BaseStore = field(default_factory=InMemoryStore)
+    # Each conversation asked in, in order, with its handler's email.
+    asked: dict[tuple[str, str], None] = field(default_factory=dict)
 
-    def model_for(self, sign_in: str) -> BaseChatModel:
+    def model_for(self, copilot_pass: str) -> BaseChatModel:
         return self.model
 
     def last_payload(self) -> dict[str, Any]:
@@ -54,7 +56,7 @@ class Copilot:
         """The turn the app last asked the Copilot to work, checked with the app."""
         payload = self.last_payload()
         return turns.the_turn(
-            payload["sign_in"], payload["conversation_id"], payload["turn_id"]
+            payload["copilot_pass"], payload["conversation_id"], payload["turn_id"]
         )
 
     def ask(self, message: str, conversation_id: str | None = None, email=DANA):
@@ -65,8 +67,17 @@ class Copilot:
         else:
             sent = send_message(self.dashboard, conversation_id, message, email)
         assert sent.status_code == 202, sent.json()
+        conversation_id = str(self.last_payload()["conversation_id"])
+        self.asked[conversation_id, email] = None
         turns.take_turn(self.turn(), self.saver, self.store)
-        return self.read(self.last_payload()["conversation_id"], email)
+        return self.read(conversation_id, email)
+
+    def confirmed(self, message: str, conversation_id: str | None = None, email=DANA):
+        """Send a message whose turn proposes an action, confirm it as the handler,
+        have the Copilot carry on, and return the conversation."""
+        asked = self.ask(message, conversation_id, email)
+        assert latest(asked)["status"] == "waiting_for_confirmation", asked
+        return self.answer(asked["conversation_id"], "confirm", email)
 
     def answer(self, conversation_id: str, given: str, email=DANA):
         """Answer the conversation's confirmation as a handler, have the Copilot
@@ -92,6 +103,10 @@ class Copilot:
         """The conversation's graph's saved state."""
         graph = copilot_graph(stub(), self.saver, self.store)
         return graph.get_state(turns.thread_of(conversation_id))
+
+    def turns_taken(self) -> list[dict[str, Any]]:
+        """Every turn of every conversation so far, as their handlers read them."""
+        return [turn for each in self.asked for turn in self.read(*each)["turns"]]
 
     def read(self, conversation_id: str, email=DANA) -> dict[str, Any]:
         return conversation_of(self.dashboard, conversation_id, email).json()

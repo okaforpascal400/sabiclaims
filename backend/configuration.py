@@ -39,7 +39,9 @@ router = APIRouter()
 # reasoning. No version, proposal or setting changes it.
 SCREENING_MODEL = ("openai/gpt-6-luna", "none")
 
-ChangesTheSettings = Annotated[Handler, Depends(senior("change the settings"))]
+# What only a handler who can sign off over the limit may do, as a refusal says it.
+CHANGE_SETTINGS = "change the settings"
+ChangesTheSettings = Annotated[Handler, Depends(senior(CHANGE_SETTINGS))]
 
 
 def with_contents(db: Connection, instructions: str) -> str:

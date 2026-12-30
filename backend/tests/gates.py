@@ -1,6 +1,6 @@
 """Who may call each of the backend's operations: anyone, the agent with its key, a
-signed-in handler or the agent, a signed-in handler alone, or the intake side with
-its own key."""
+signed-in handler or the agent, a signed-in handler alone, the Copilot with its
+pass, or the intake side with its own key."""
 
 from backend.tests.settings_requests import STARTING
 
@@ -117,23 +117,6 @@ HANDLER_OPERATIONS = {
         {"turn_id": "turn-1", "answer": "cancel"},
     ),
     "get_copilot_model": ("GET", "/api/copilot/model", None),
-    "start_copilot_step": (
-        "POST",
-        f"{TURN}/steps",
-        {"tool": "get_claim", "kind": "claims", "input": "CLM-1001", "asked": "{}"},
-    ),
-    "finish_copilot_step": (
-        "POST",
-        f"{TURN}/steps/1/finish",
-        {"status": "done", "answer": "{}", "reason": None, "sources": []},
-    ),
-    "finish_turn": (
-        "POST",
-        f"{TURN}/finish",
-        {"answer": "Nothing needs you.", "model_calls": 2, "cost": 0.001},
-    ),
-    "pause_turn": ("POST", f"{TURN}/pause", {"claim_id": "CLM-1002"}),
-    "fail_turn": ("POST", f"{TURN}/failure", {"reason": "It broke"}),
     "list_simulator_customers": ("GET", "/api/simulator/customers", None),
     "list_simulator_photos": ("GET", "/api/simulator/photos", None),
     "get_simulator_photo": (
@@ -175,6 +158,32 @@ HANDLER_OPERATIONS = {
     ),
     "start_intake_evaluation": ("POST", "/api/intake-evaluations", None),
     "list_intake_evaluations": ("GET", "/api/intake-evaluations", None),
+}
+
+# Every operation only the Copilot calls, with its pass: the records of its own turn.
+COPILOT_OPERATIONS = {
+    "start_copilot_step": (
+        "POST",
+        f"{TURN}/steps",
+        {"tool": "get_claim", "kind": "claims", "input": "CLM-1001", "asked": "{}"},
+    ),
+    "finish_copilot_step": (
+        "POST",
+        f"{TURN}/steps/1/finish",
+        {"status": "done", "answer": "{}", "reason": None, "sources": []},
+    ),
+    "finish_turn": (
+        "POST",
+        f"{TURN}/finish",
+        {"answer": "Nothing needs you.", "model_calls": 2, "cost": 0.001},
+    ),
+    "propose_action": (
+        "POST",
+        f"{TURN}/proposal",
+        {"action": "start_dispatch", "agents": 3},
+    ),
+    "pause_turn": ("POST", f"{TURN}/pause", None),
+    "fail_turn": ("POST", f"{TURN}/failure", {"reason": "It broke"}),
 }
 
 INTAKE_CHAT = "/api/intake/chats/chat-1"

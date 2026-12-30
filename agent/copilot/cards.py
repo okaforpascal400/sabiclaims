@@ -38,11 +38,13 @@ def start(context: CopilotContext, tool: str, inputs: dict[str, Any]) -> int:
         "input": trimmed(main_input(inputs)),
         "asked": trimmed(as_json(inputs)),
     }
-    return app_api.start_copilot_step(context.sign_in, context.turn_id, card)["step_id"]
+    return app_api.start_copilot_step(context.copilot_pass, context.turn_id, card)[
+        "step_id"
+    ]
 
 
 def finish(context: CopilotContext, card: int, result: CardResult) -> None:
-    app_api.finish_copilot_step(context.sign_in, context.turn_id, card, result)
+    app_api.finish_copilot_step(context.copilot_pass, context.turn_id, card, result)
 
 
 def done(

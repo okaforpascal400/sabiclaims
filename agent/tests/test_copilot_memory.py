@@ -13,9 +13,9 @@ from langgraph.store.memory import InMemoryStore
 from agent.copilot import clear_notes, memory
 from agent.tests.copilot_driver import Copilot
 from agent.tests.stubs import call, stub
-from backend.tests.sign_in import DANA, MARCUS
+from backend.tests.sign_in import MARCUS
 
-PREFERENCE = "Dana wants answers in three bullet points"
+PREFERENCE = "Keep my answers to three bullet points"
 
 
 class Unreachable(InMemoryStore):
@@ -30,6 +30,11 @@ def told_to_the_model(copilot: Copilot, prompt: int = 0) -> str:
     return copilot.model.prompts[prompt][0].text
 
 
+def saving_it():
+    """The model's call to save the preference in the handler's own words."""
+    return call("remember", their_words=PREFERENCE)
+
+
 def cards_of(turn):
     return [(c["tool"], c["kind"], c["input"], c["status"]) for c in turn["steps"]]
 
@@ -40,15 +45,15 @@ def texts(store: BaseStore, handler_id: str) -> list[str]:
 
 def dana_told_it(copilot: Copilot) -> str:
     """Dana tells the Copilot a preference, which it saves; the note's id."""
-    copilot.model = stub(call("remember", note=PREFERENCE), "I'll remember that.")
-    copilot.ask("Keep my answers to three bullet points")
+    copilot.model = stub(saving_it(), "I'll remember that.")
+    copilot.ask(PREFERENCE)
     [note] = memory.notes_of(copilot.store, "HND-01")
     return note["note_id"]
 
 
 def test_a_note_saved_in_one_conversation_is_read_in_another(copilot: Copilot):
-    copilot.model = stub(call("remember", note=PREFERENCE), "I'll remember that.")
-    first = copilot.ask("Keep my answers to three bullet points")
+    copilot.model = stub(saving_it(), "I'll remember that.")
+    first = copilot.ask(PREFERENCE)
     [turn] = first["turns"]
     assert cards_of(turn) == [("remember", "memory", PREFERENCE, "done")]
     assert "saved_just_now" in turn["steps"][0]["answer"]
@@ -84,7 +89,7 @@ def test_no_tool_lets_the_model_name_a_handler(copilot: Copilot):
     [bound] = copilot.model.bound_tools
     notes = [t for t in bound if getattr(t, "name", "") in memory_tools()]
     assert {t.name: set(t.tool_call_schema.model_fields) for t in notes} == {
-        "remember": {"note"},
+        "remember": {"their_words"},
         "list_notes": set(),
         "forget": {"note_id"},
     }
@@ -111,14 +116,14 @@ def test_forgetting_a_note(copilot: Copilot):
 def test_the_most_notes_a_handler_has(copilot: Copilot):
     for number in range(memory.MOST_NOTES):
         memory.remember(copilot.store, "HND-01", f"Note {number}")
-    copilot.model = stub(call("remember", note="One more"), "I can't.")
+    copilot.model = stub(call("remember", their_words="one more"), "I can't.")
     [turn] = copilot.ask("Remember one more")["turns"]
     [card] = turn["steps"]
     assert (card["status"], card["reason"]) == (
         "refused",
         "there are 50 notes already, so forget one first",
     )
-    assert "One more" not in texts(copilot.store, "HND-01")
+    assert "Remember one more" not in texts(copilot.store, "HND-01")
     memory.remember(copilot.store, "HND-01", "Note 7")
     assert len(texts(copilot.store, "HND-01")) == memory.MOST_NOTES
     memory.remember(copilot.store, "HND-02", "Another handler's first")
@@ -126,13 +131,14 @@ def test_the_most_notes_a_handler_has(copilot: Copilot):
 
 
 def test_a_note_too_long_isnt_saved(copilot: Copilot):
-    copilot.model = stub(call("remember", note="a" * 301), "That's too long.")
-    [turn] = copilot.ask("Remember this")["turns"]
+    copilot.model = stub(call("remember", their_words="a" * 301), "That's too long.")
+    [turn] = copilot.ask("a" * 301)["turns"]
     [card] = turn["steps"]
     assert (card["status"], turn["status"]) == ("refused", "done")
+    assert "over 300 characters" in card["reason"]
     assert texts(copilot.store, "HND-01") == []
-    copilot.model = stub(call("remember", note="a" * 300), "Saved.")
-    copilot.ask("Remember this")
+    copilot.model = stub(call("remember", their_words="a" * 300), "Saved.")
+    copilot.ask("a" * 300)
     assert texts(copilot.store, "HND-01") == ["a" * 300]
 
 
@@ -146,8 +152,8 @@ def test_the_same_note_twice_is_one_note_on_one_line():
 
 def test_a_memory_that_cant_be_reached(copilot: Copilot, caplog):
     copilot.store = Unreachable()
-    copilot.model = stub(call("remember", note=PREFERENCE), "I couldn't save that.")
-    [turn] = copilot.ask("Keep it short")["turns"]
+    copilot.model = stub(saving_it(), "I couldn't save that.")
+    [turn] = copilot.ask(PREFERENCE)["turns"]
     [card] = turn["steps"]
     assert (card["status"], card["reason"]) == (
         "refused",
@@ -162,7 +168,7 @@ def test_a_memory_that_cant_be_reached(copilot: Copilot, caplog):
 def test_notes_arent_saved_in_the_conversations_state(copilot: Copilot):
     dana_told_it(copilot)
     copilot.model = stub("Hello.")
-    conversation_id = copilot.ask("Hello", email=DANA)["conversation_id"]
+    conversation_id = copilot.ask("Hello")["conversation_id"]
     assert PREFERENCE not in repr(copilot.graph_state(conversation_id).values)
 
 

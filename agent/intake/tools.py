@@ -3,7 +3,7 @@ context and the context layer on the route there. None takes a customer, a polic
 it can't own or a claim id: the app answers for the chat's customer alone. Showing
 the summary is a schema the model can ask for, which the graph answers itself."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated
 
@@ -33,6 +33,8 @@ class IntakeContext:
     # Whether the chat's claim has been submitted, after which a photo is read but
     # attached to nothing until the model attaches it to a referred claim.
     submitted: bool = False
+    # What claims handlers have written to the customer in the chat, oldest first.
+    handler_replies: list[str] = field(default_factory=list)
 
 
 class ReadyToSubmit(BaseModel):

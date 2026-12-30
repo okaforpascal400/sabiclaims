@@ -13,10 +13,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend import (
     agent_api,
-    agent_service,
     claim_updates,
     dashboard,
     decision_check,
+    held,
     intake_evaluations,
     referrals,
     waiting_period,
@@ -59,14 +59,13 @@ from backend.dependencies import (
     senior,
 )
 from backend.documents import manual_version
+from backend.held import add_step, claim_in_full, move_claim, record_payment
 from backend.improvement import router as improvement
 from backend.intake import CHAT as INTAKE_CHAT
 from backend.intake import Chat, customers_message
 from backend.intake import router as intake
 from backend.lookups import (
-    A_COPY,
     CLAIM_NOT_FOUND,
-    NOT_WAITING_FOR_SIGN_OFF,
     current_settings,
     customer_record,
     find_claim,
@@ -154,8 +153,8 @@ app.include_router(whatsapp_views)
 app.include_router(intake_evaluations.handlers)
 app.include_router(intake_evaluations.intake_side)
 
-SignsOffOverTheLimit = Annotated[Handler, Depends(senior("sign this off"))]
-SendsBack = Annotated[Handler, Depends(senior("send this back"))]
+SignsOffOverTheLimit = Annotated[Handler, Depends(senior(held.SIGN_OFF))]
+SendsBack = Annotated[Handler, Depends(senior(held.SEND_BACK))]
 
 
 def approval_limit(db: Connection) -> float:
@@ -167,11 +166,6 @@ def approval_limit(db: Connection) -> float:
 def plans(db: Connection) -> Plans:
     """Return the plans and add-ons, and the benefits the deductible applies to."""
     return Plans(**db.execute(select(payout_rules.c.plans)).scalar_one())
-
-
-def claim_in_full(db: Connection, claim_id: str) -> Claim:
-    """Return one claim in full, as the API shows it, or raise a 404."""
-    return to_claim(find_claim(db, claim_id), sent_back_of(db, claim_id))
 
 
 def find_policy(db: Connection, policy_id: str) -> Policy:
@@ -188,67 +182,11 @@ def over_the_limit(limit: float) -> str:
     return f"A payout over {dollars(limit)} needs a handler's sign-off"
 
 
-def record_payment(db: Connection, claim: RowMapping) -> None:
-    """Pay an approved claim its payout."""
-    db.execute(
-        insert(payments).values(
-            claim_id=claim["claim_id"], amount=claim["payout"], paid_at=now()
-        )
-    )
-
-
 def set_status(db: Connection, claim_id: str, status: Status) -> None:
     """Move a claim to a new status."""
     db.execute(
         update(claims).where(claims.c.claim_id == claim_id).values(status=status)
     )
-
-
-def move_claim(
-    db: Connection, claim_id: str, old: Status, new: Status, **columns: Any
-) -> bool:
-    """Move a claim from one status to another, setting any other columns given, and
-    say whether it moved: only the first of two requests at the same moment finds
-    it in the old status."""
-    moved = db.execute(
-        update(claims)
-        .where(claims.c.claim_id == claim_id, claims.c.status == old)
-        .values(status=new, **columns)
-    )
-    return moved.rowcount == 1
-
-
-def answer_held(
-    db: Connection, claim_id: str, answer: Status, answered: str
-) -> RowMapping:
-    """Move a claim held for sign-off on with a handler's answer, and return its row
-    as the move found it, with the decision that was held, or raise a 404, or a 409
-    for an evaluation's copy, which nobody answers, or for a claim no longer
-    waiting, as when another answer came first."""
-    if find_claim(db, claim_id)["evaluation_id"] is not None:
-        raise HTTPException(409, A_COPY.format(claim_id=claim_id, answered=answered))
-    if not move_claim(db, claim_id, Status.WAITING_FOR_SIGN_OFF, answer):
-        raise HTTPException(409, NOT_WAITING_FOR_SIGN_OFF.format(claim_id=claim_id))
-    return find_claim(db, claim_id)
-
-
-def record_send_back(db: Connection, claim: RowMapping, note: str, by: str) -> None:
-    """Keep a held decision sent back with its note, clear it from the claim with
-    its calculation, so nothing can pay it, and record the note as a step."""
-    keep(db, claim, note, by)
-    db.execute(delete(decisions).where(decisions.c.claim_id == claim["claim_id"]))
-    clear_calculation(db, claim["claim_id"])
-    step = NewStep(kind="sent_back", content=f"Sent back by {by}: {note}", sources=[])
-    add_step(db, claim["claim_id"], claim["thread_id"], step)
-
-
-def ask_to_resume(claim_id: str) -> None:
-    """Ask the agent to resume a claim after a handler's answer, which stands
-    whatever happens to the call: a failure is logged as a warning."""
-    try:
-        agent_service.resume_claim(claim_id)
-    except Exception as error:  # the handler's answer stands whatever happens
-        log.warning("%s wasn't resumed: %s", claim_id, error)
 
 
 def started_thread(db: Connection, claim_id: str) -> str:
@@ -274,21 +212,6 @@ def check_run(db: Connection, run_id: str | None) -> None:
     """Check that the run named, if any, exists, or raise a 404."""
     if run_id is not None:
         run_row(db, run_id)
-
-
-def add_step(db: Connection, claim_id: str, thread_id: str, step: NewStep) -> Step:
-    """Add one step of the agent's work to a claim."""
-    query = (
-        insert(steps)
-        .values(
-            claim_id=claim_id,
-            thread_id=thread_id,
-            **step.model_dump(),
-            created_at=now(),
-        )
-        .returning(steps)
-    )
-    return Step(**db.execute(query).mappings().one())
 
 
 @app.get("/api/health", operation_id="health")
@@ -611,25 +534,15 @@ def hold_payment(claim_id: str, request: HoldRequest, db: Database) -> Claim:
         .values(gateway_refusal=request.reason)
     )
     set_status(db, claim_id, Status.WAITING_FOR_SIGN_OFF)
-    held = claim_in_full(db, claim_id)
-    claim_updates.tell(db, held, claim_updates.Update.HELD)
-    return held
+    on_hold = claim_in_full(db, claim_id)
+    claim_updates.tell(db, on_hold, claim_updates.Update.HELD)
+    return on_hold
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(claim_id: str, handler: SignsOffOverTheLimit, db: Database) -> Claim:
     """Sign off a held payout as the handler signed in, which pays it."""
-    claim = answer_held(db, claim_id, Status.DECIDED, "signed off")
-    db.execute(
-        update(decisions)
-        .where(decisions.c.claim_id == claim_id)
-        .values(signed_off_by=handler.name, signed_off_at=now())
-    )
-    record_payment(db, claim)
-    claim_updates.tell(db, claim_in_full(db, claim_id), claim_updates.Update.PAID)
-    db.commit()
-    ask_to_resume(claim_id)
-    return claim_in_full(db, claim_id)
+    return held.sign_off(db, claim_id, handler)
 
 
 @app.post("/api/claims/{claim_id}/send-back", operation_id="send_back_claim")
@@ -637,11 +550,7 @@ def send_back_claim(
     claim_id: str, request: SendBackRequest, handler: SendsBack, db: Database
 ) -> Claim:
     """Send a held decision back to the agent with a note, as the handler signed in."""
-    claim = answer_held(db, claim_id, Status.SENT_BACK, "sent back")
-    record_send_back(db, claim, request.note, handler.name)
-    db.commit()
-    ask_to_resume(claim_id)
-    return claim_in_full(db, claim_id)
+    return held.send_back(db, claim_id, request.note, handler)
 
 
 @app.post(

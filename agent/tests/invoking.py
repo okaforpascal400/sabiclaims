@@ -35,19 +35,19 @@ def resume_claim(claim_id: str) -> dict[str, Any]:
     return {"operation": "resume_claim", "claim_id": claim_id}
 
 
-def take_turn(conversation_id: str, turn_id: str, sign_in: str) -> dict[str, Any]:
+def take_turn(conversation_id: str, turn_id: str, copilot_pass: str) -> dict[str, Any]:
     return {
         "operation": "take_turn",
         "conversation_id": conversation_id,
         "turn_id": turn_id,
-        "sign_in": sign_in,
+        "copilot_pass": copilot_pass,
     }
 
 
 def answer_confirmation(
-    conversation_id: str, turn_id: str, sign_in: str
+    conversation_id: str, turn_id: str, copilot_pass: str
 ) -> dict[str, Any]:
-    return take_turn(conversation_id, turn_id, sign_in) | {
+    return take_turn(conversation_id, turn_id, copilot_pass) | {
         "operation": "answer_confirmation"
     }
 

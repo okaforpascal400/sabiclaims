@@ -58,7 +58,7 @@ SENT_THEN_LOST = (HTTPClientError, ResponseStreamingError, IncompleteReadError)
 
 log = logging.getLogger(__name__)
 # botocore's DEBUG lines hold each request's payload, and the Copilot's payload
-# holds a handler's sign-in.
+# holds its pass.
 BOTOCORE = "botocore"
 
 

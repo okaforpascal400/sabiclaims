@@ -83,3 +83,13 @@ def everything_recorded():
             table.name: [dict(row) for row in db.execute(select(table)).mappings()]
             for table in metadata.sorted_tables
         }
+
+
+COPILOTS_RECORDS = {"conversations", "copilot_turns", "copilot_steps"}
+
+
+def business():
+    """Everything the app holds but the Copilot's own records, to show that a turn
+    changed nothing."""
+    rows = everything_recorded()
+    return {name: rows[name] for name in rows if name not in COPILOTS_RECORDS}

@@ -16,7 +16,6 @@ from sqlalchemy import select
 
 from backend.conversations import (
     ANSWER_FIRST,
-    CLAIM_CHANGED,
     NO_SUCH_CONFIRMATION,
     STILL_WORKING,
     add_after,
@@ -31,7 +30,8 @@ from backend.database import (
     seed,
 )
 from backend.dependencies import API_KEY_HEADER
-from backend.models import Handler
+from backend.models import Handler, ProposedAction
+from backend.proposals import CHANGED
 from backend.tests.claim_requests import (
     held,
     record_decision,
@@ -100,7 +100,7 @@ def test_a_conversation_starts_with_one_working_turn(dashboard, copilot_calls):
             "operation": "take_turn",
             "conversation_id": conversation["conversation_id"],
             "turn_id": turn["turn_id"],
-            "sign_in": copilot_calls[0]["sign_in"],
+            "copilot_pass": copilot_calls[0]["copilot_pass"],
         }
     ]
 
@@ -335,17 +335,20 @@ def test_a_pause_fills_the_card_in_from_the_claim(client, dashboard):
     paused = pause_turn(dashboard, turn_id).json()
     assert paused["status"] == "waiting_for_confirmation"
     assert paused["confirmation"] == {
+        "action": "sign_off_claim",
         "claim_id": "CLM-1003",
-        "customer_name": claim["customer_name"],
-        "payout": 3750.0,
-        "reason": claim["decision"]["reason"],
+        "facts": [
+            {"label": "Customer", "value": claim["customer_name"]},
+            {"label": "Amount", "value": "$3,750.00"},
+        ],
+        "text": claim["decision"]["reason"],
     }
     with engine().connect() as db:
         query = select(copilot_turns.c.confirmation).where(
             copilot_turns.c.turn_id == turn_id
         )
         kept = db.execute(query).scalar_one()
-    assert kept["decided_at"] == claim["decision"]["decided_at"]
+    assert kept["basis"][0] == claim["decision"]["decided_at"]
 
 
 def test_a_pause_on_a_claim_not_waiting_for_sign_off_or_a_copy_is_refused(
@@ -371,12 +374,12 @@ def test_a_pause_on_a_claim_not_waiting_for_sign_off_or_a_copy_is_refused(
 def test_the_handlers_answer_carries_the_turn_on(client, dashboard, copilot_calls):
     conversation_id, turn_id = waiting_on(client)
     own = token(DANA)
-    response = answer(dashboard, conversation_id, turn_id, "sign_off", bearer(own))
+    response = answer(dashboard, conversation_id, turn_id, "confirm", bearer(own))
     assert response.status_code == 202
     turn = latest(response.json())
     assert (turn["status"], turn["confirmation_answer"], turn["canceled_because"]) == (
         "working",
-        "sign_off",
+        "confirm",
         None,
     )
     assert turn["answered_at"] is not None
@@ -384,7 +387,7 @@ def test_the_handlers_answer_carries_the_turn_on(client, dashboard, copilot_call
         "operation": "answer_confirmation",
         "conversation_id": conversation_id,
         "turn_id": turn_id,
-        "sign_in": own,
+        "copilot_pass": copilot_calls[-1]["copilot_pass"],
     }
     again = answer(dashboard, conversation_id, turn_id, "cancel")
     assert again.status_code == 409
@@ -396,12 +399,12 @@ def test_a_cancel_is_recorded_the_same_way(client, dashboard):
     assert (turn["status"], turn["confirmation_answer"]) == ("working", "cancel")
 
 
-def test_an_answer_the_copilot_didnt_take_waits_again(
+def test_a_cancel_the_copilot_didnt_take_waits_again(
     client, dashboard, copilot_answers
 ):
     conversation_id, turn_id = waiting_on(client)
     copilot_answers(lambda request: httpx.Response(200, json={"refused": "Busy"}))
-    refused = answer(dashboard, conversation_id, turn_id)
+    refused = answer(dashboard, conversation_id, turn_id, "cancel")
     assert (refused.status_code, refused.json()["detail"]) == (409, "Busy")
     turn = turn_of(dashboard, conversation_id)
     assert (turn["status"], turn["confirmation_answer"], turn["answered_at"]) == (
@@ -427,7 +430,7 @@ def test_a_stale_tab_cant_answer_a_newer_card(client, dashboard, copilot_calls):
     newer = latest(send_message(dashboard, conversation_id, "Sign off CLM-1008").json())
     pause_turn(dashboard, newer["turn_id"], "CLM-1008")
     calls = len(copilot_calls)
-    refused = answer(dashboard, conversation_id, first, "sign_off")
+    refused = answer(dashboard, conversation_id, first, "confirm")
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
         NO_SUCH_CONFIRMATION,
@@ -443,7 +446,7 @@ def test_an_answer_to_a_card_already_canceled_is_refused(
     conversation_id, turn_id = waiting_on(client)
     answer(dashboard, conversation_id, turn_id, "cancel")
     calls = len(copilot_calls)
-    assert answer(dashboard, conversation_id, turn_id, "sign_off").status_code == 409
+    assert answer(dashboard, conversation_id, turn_id, "confirm").status_code == 409
     assert len(copilot_calls) == calls
     assert count(payments) == 0
 
@@ -474,12 +477,12 @@ def test_a_sign_off_for_a_claim_that_changed_is_taken_as_a_cancel(
     conversation_id, turn_id = waiting_on(client)
     change(client)
     paid = count(payments)
-    response = answer(dashboard, conversation_id, turn_id, "sign_off")
+    response = answer(dashboard, conversation_id, turn_id, "confirm")
     assert response.status_code == 202
     turn = latest(response.json())
     assert (turn["confirmation_answer"], turn["canceled_because"]) == (
         "cancel",
-        CLAIM_CHANGED,
+        CHANGED[ProposedAction.SIGN_OFF],
     )
     assert copilot_calls[-1]["operation"] == "answer_confirmation"
     assert count(payments) == paid
@@ -564,7 +567,7 @@ def test_the_sign_in_is_never_kept(client, dashboard, caplog):
     step_id = start_step(dashboard, turn_id).json()["step_id"]
     finish_step(dashboard, turn_id, step_id)
     pause_turn(dashboard, turn_id)
-    answer(dashboard, conversation_id, turn_id, "sign_off", bearer(own))
+    answer(dashboard, conversation_id, turn_id, "confirm", bearer(own))
     finish_turn(dashboard, turn_id)
     assert own not in json.dumps(everything_recorded(), default=str)
     assert [r for r in caplog.records if own in r.getMessage()] == []

@@ -14,20 +14,19 @@ from backend.tests.claim_requests import MAKER, pay, record_decision
 from backend.tests.rows import calculated
 from backend.tests.sign_in import signed_in
 from backend.tests.updates import texts
-from backend.tests.whatsapp_claims import CLAIM, whatsapp_claim
+from backend.tests.whatsapp_claims import (
+    CLAIM,
+    EXACTLY,
+    OVER,
+    REASON,
+    SECTION,
+    UNDER,
+    approve_tyler,
+    carrier_report,
+    whatsapp_claim,
+)
 from backend.waiting_period import departures, hours_and_minutes
 
-SECTION = "Policy wording §3; Economy plan"
-REASON = "The delay exceeded the Economy 12-hour waiting period."
-# Tyler's cancellation notice, with the time he actually departed left to each test.
-NOTICE = (
-    "Northwind Airlines. Flight NW 1184 San Francisco SFO, August 25, 2026, "
-    "scheduled departure 19:35, was cancelled. Rebooked on NW 1186, which departed "
-    "{actual}."
-)
-UNDER = NOTICE.format(actual="the next morning at 07:10")  # 11h35m
-EXACTLY = NOTICE.format(actual="August 26, 2026 at 07:35")  # 12h
-OVER = NOTICE.format(actual="August 26, 2026 at 09:05")  # 13h30m
 # Tyler's cancellation notice as the photo reader read it in the live run.
 REAL_NOTICE = """NORTHWIND AIRLINES
 Flight Disruption Notice
@@ -45,37 +44,6 @@ Departs: 26 AUG 2026  07:10
 
 We apologise for the disruption to your journey.
 Keep this notice for your travel insurer."""
-
-
-def carrier_report(claim_id: str, content: str | None) -> None:
-    """Give a claim a carrier report with the content given, or none at all."""
-    with engine().begin() as db:
-        query = select(claims.c.record).where(claims.c.claim_id == claim_id)
-        record = db.execute(query).scalar_one()
-        others = [doc for doc in record["documents"] if doc["type"] != "carrier_report"]
-        report = {"name": "Cancellation notice", "type": "carrier_report"}
-        added = [] if content is None else [{**report, "content": content}]
-        record = {**record, "documents": [*others, *added]}
-        db.execute(
-            update(claims).where(claims.c.claim_id == claim_id).values(record=record)
-        )
-
-
-def approve_tyler(client, content: str | None):
-    """Tyler's trip delay with the carrier report given, approved at $286.00."""
-    chat_id = whatsapp_claim(client)
-    carrier_report(CLAIM, content)
-    calculated(CLAIM, 286.0)
-    response = record_decision(
-        client,
-        CLAIM,
-        decision="approve",
-        payout=286.0,
-        section=SECTION,
-        reason=REASON,
-    )
-    assert response.status_code == 200
-    return chat_id, response.json()
 
 
 def check_steps(dashboard) -> list[str]:

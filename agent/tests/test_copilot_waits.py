@@ -1,4 +1,4 @@
-"""Waiting for the agent's work in code: the wait for a dispatch the Copilot started,
+"""Waiting for the agent's work in code: the wait for a dispatch the handler confirmed,
 what needs a handler after it, and a run still going or stopped."""
 
 import json
@@ -61,9 +61,8 @@ def test_the_wait_for_a_dispatch(client, copilot: Copilot, agent_calls, monkeypa
     dispatch = threading.Thread(target=play_the_dispatch_out)
     dispatch.start()
     copilot.model = stub(call("start_dispatch", agents=10), wait_for_the_run, SUMMARY)
-    [turn] = copilot.ask("Work the queue with 10 agents and tell me what needs me")[
-        "turns"
-    ]
+    asked = "Work the queue with 10 agents and tell me what needs me"
+    [turn] = copilot.confirmed(asked)["turns"]
     dispatch.join(10)
     [card] = working
     assert (card["tool"], card["status"]) == ("wait_for_run", "working")
@@ -86,8 +85,8 @@ def test_the_wait_for_a_dispatch(client, copilot: Copilot, agent_calls, monkeypa
     }
     run_reads = [h for _, path, h in reads.sent if path.startswith("/runs/")]
     assert len(run_reads) > 1
-    sign_in = copilot.last_payload()["sign_in"]
-    assert all(h == {"Authorization": f"Bearer {sign_in}"} for h in run_reads)
+    given = copilot.last_payload()["copilot_pass"]
+    assert all(h == {"Authorization": f"Bearer {given}"} for h in run_reads)
 
 
 def test_what_needs_a_handler(client, copilot: Copilot):
@@ -118,7 +117,7 @@ def test_a_run_still_going_and_a_run_that_stopped(
 ):
     monkeypatch.setattr(waiting, "WAIT", 0.05)
     copilot.model = stub(call("start_dispatch", agents=10), wait_for_the_run, "Still.")
-    conversation_id = copilot.ask("Work the queue")["conversation_id"]
+    conversation_id = copilot.confirmed("Work the queue")["conversation_id"]
     went = json.loads(copilot.model.prompts[2][-1].text)
     assert went["status"] == "running"
     assert went["note"].endswith("Follow it on the queue page.")
@@ -150,7 +149,7 @@ def test_the_wait_for_an_evaluation_gives_its_measures(
         wait_for_the_run,
         "Done.",
     )
-    copilot.ask("Evaluate the held-out set's tiny claims")
+    copilot.confirmed("Evaluate the held-out set's tiny claims")
     evaluation.join(10)
     went = json.loads(copilot.model.prompts[2][-1].text)
     assert (went["kind"], went["status"]) == ("evaluation", "finished")

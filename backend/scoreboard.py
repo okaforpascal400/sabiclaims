@@ -137,6 +137,16 @@ def model_cost_of(db: Connection, run_id: str) -> float:
     return model_costs(db, [run_id])[run_id]
 
 
+def average_claim_cost(db: Connection) -> float | None:
+    """The average model cost of each claim worked so far, evaluations' copies
+    included, or nothing before the first."""
+    query = select(
+        func.sum(model_calls.c.cost), func.count(model_calls.c.claim_id.distinct())
+    )
+    cost, worked = db.execute(query).one()
+    return cost / worked if worked else None
+
+
 def grade_of(row: RowMapping) -> ClaimGrade | None:
     """Return the judge's grade of a copy, or nothing when it wasn't graded."""
     if row["grade_score"] is None:

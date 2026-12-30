@@ -76,6 +76,21 @@ def refuse_while_work_goes_on(db: Connection) -> None:
         raise HTTPException(409, A_ROUND.format(number=working[0]["number"]))
 
 
+def refuse_while_work_is_heard_from(db: Connection) -> None:
+    """Raise a 409 naming the work the agent has spoken of lately, changing nothing:
+    a start proposed while other work goes on would be refused, and quiet work is
+    left for the start itself to mark stopped."""
+    query = select(runs.c.kind, runs.c.heard_at).where(
+        runs.c.status == RunStatus.RUNNING, runs.c.round_id.is_(None)
+    )
+    for kind, heard_at in db.execute(query):
+        if heard_lately(heard_at):
+            raise HTTPException(409, GOING[RunKind(kind)])
+    for working in working_rounds(db):
+        if heard_lately(working["heard_at"]):
+            raise HTTPException(409, A_ROUND.format(number=working["number"]))
+
+
 def clear_the_way(db: Connection) -> None:
     """Make way for a start of the agent's work: take the lock, mark quiet work
     stopped, which stays stopped however the start ends, and refuse while other

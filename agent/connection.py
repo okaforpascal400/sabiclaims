@@ -69,10 +69,10 @@ def call(method: str, path: str, **request: Any) -> Any:
     return send(method, path, {API_KEY_HEADER: api_key()}, **request)
 
 
-def call_as(sign_in: str, method: str, path: str, **request: Any) -> Any:
-    """Send one request to the backend as the handler whose sign-in it is, with
-    their access token and never the agent's key, as the Copilot does."""
-    return send(method, path, {"Authorization": f"Bearer {sign_in}"}, **request)
+def call_as(copilot_pass: str, method: str, path: str, **request: Any) -> Any:
+    """Send one request to the backend with the Copilot's pass, for the handler it
+    names, and never the agent's key."""
+    return send(method, path, {"Authorization": f"Bearer {copilot_pass}"}, **request)
 
 
 def call_as_intake(method: str, path: str, **request: Any) -> Any:

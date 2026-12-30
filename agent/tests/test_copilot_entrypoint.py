@@ -1,5 +1,5 @@
 """The Copilot's AgentCore app: nothing happens as it's imported, it gets ready on
-its first request, checks the sign-in and the turn with the app before it answers,
+its first request, checks the pass and the turn with the app before it answers,
 keeps one turn at a time for each conversation in its process, and works each turn
 on a thread of its own, which its /ping reports as busy until it ends."""
 
@@ -194,7 +194,9 @@ def a_turn(copilot: Copilot, message="Hello", email=DANA):
     payload."""
     started(copilot.dashboard, message, email)
     payload = copilot.last_payload()
-    return take_turn(payload["conversation_id"], payload["turn_id"], payload["sign_in"])
+    return take_turn(
+        payload["conversation_id"], payload["turn_id"], payload["copilot_pass"]
+    )
 
 
 def test_a_turn_is_checked_then_worked_in_the_background(
@@ -207,7 +209,7 @@ def test_a_turn_is_checked_then_worked_in_the_background(
     payload = a_turn(copilot)
     assert app.invoke(payload, wait=False).json() == ACCEPTED
     conversation = f"/copilot/conversations/{payload['conversation_id']}"
-    signed_in = {"Authorization": f"Bearer {payload['sign_in']}"}
+    signed_in = {"Authorization": f"Bearer {payload['copilot_pass']}"}
     assert sent.sent[:2] == [
         ("GET", "/me", signed_in),
         ("GET", conversation, signed_in),
@@ -257,7 +259,7 @@ def test_a_turn_it_wont_take(copilot: Copilot, copilot_app, held_turns):
         "refused": f"Conversation {conversation_id} not found"
     }
     done = finished["turn_id"]
-    not_working = take_turn(finished["conversation_id"], done, finished["sign_in"])
+    not_working = take_turn(finished["conversation_id"], done, finished["copilot_pass"])
     assert app.invoke(not_working).json() == {
         "refused": f"Turn {done} isn't the conversation's latest working turn"
     }
@@ -275,7 +277,7 @@ def test_a_turn_it_wont_take(copilot: Copilot, copilot_app, held_turns):
 UNKNOWN = (
     "Unknown operation: it must be one of 'health', 'take_turn', 'answer_confirmation'"
 )
-NOT_A_SIGN_IN = "sign_in: String should match pattern '^[A-Za-z0-9_.-]+$'"
+MALFORMED = "copilot_pass: String should match pattern '^[A-Za-z0-9_.-]+$'"
 
 
 @pytest.mark.parametrize(
@@ -283,16 +285,16 @@ NOT_A_SIGN_IN = "sign_in: String should match pattern '^[A-Za-z0-9_.-]+$'"
     [
         ({"operation": "dance-secret"}, UNKNOWN),
         ({"operation": "take_turn", "conversation_id": "c", "turn_id": "t"},
-         "sign_in: Field required"),
+         "copilot_pass: Field required"),
         ({"operation": "take_turn", "conversation_id": "c", "turn_id": "t",
-          "sign_in": "secret-token", "extra": "secret-value"},
+          "copilot_pass": "secret-token", "extra": "secret-value"},
          "extra: Extra inputs are not permitted"),
         ({"operation": "answer_confirmation", "conversation_id": "c",
-          "turn_id": "t", "sign_in": 7},
-         "sign_in: Input should be a valid string"),
+          "turn_id": "t", "copilot_pass": 7},
+         "copilot_pass: Input should be a valid string"),
         ({"operation": "take_turn", "conversation_id": "c", "turn_id": "t",
-          "sign_in": "secret\r\nX-Injected: yes"},
-         NOT_A_SIGN_IN),
+          "copilot_pass": "secret\r\nX-Injected: yes"},
+         MALFORMED),
     ],
 )  # fmt: skip
 def test_a_payload_it_cant_read_gets_a_400_without_its_values(
@@ -313,7 +315,7 @@ def test_an_answer_resumes_the_paused_conversation(
     conversation_id = copilot.last_payload()["conversation_id"]
     turn_id = latest(copilot.read(conversation_id))["turn_id"]
     copilot.model = stub("Signed off and paid.")
-    copilot.answer_in_the_app(conversation_id, turn_id, "sign_off")
+    copilot.answer_in_the_app(conversation_id, turn_id, "confirm")
     payload = copilot.last_payload()
     assert payload["operation"] == "answer_confirmation"
     assert copilot_app().invoke(payload).json() == ACCEPTED
@@ -327,7 +329,7 @@ def test_an_answer_with_none_recorded_or_nothing_paused_is_refused(
     app = copilot_app()
     payload = a_turn(copilot)
     early = answer_confirmation(
-        payload["conversation_id"], payload["turn_id"], payload["sign_in"]
+        payload["conversation_id"], payload["turn_id"], payload["copilot_pass"]
     )
     assert app.invoke(early).json() == {
         "refused": f"Turn {payload['turn_id']} has no answer to its confirmation yet"
@@ -337,13 +339,13 @@ def test_an_answer_with_none_recorded_or_nothing_paused_is_refused(
     app.invoke(a_turn(copilot, "Sign off CLM-1003"))
     conversation_id = copilot.last_payload()["conversation_id"]
     turn_id = latest(copilot.read(conversation_id))["turn_id"]
-    copilot.answer_in_the_app(conversation_id, turn_id, "sign_off")
+    copilot.answer_in_the_app(conversation_id, turn_id, "confirm")
     elsewhere = copilot_app()
     monkeypatch.setattr(
         elsewhere.module, "saver_on", lambda pool: type(copilot.saver)()
     )
     assert elsewhere.invoke(copilot.last_payload()).json() == {
-        "refused": "No sign-off is waiting for an answer in this conversation"
+        "refused": "Nothing is waiting for an answer in this conversation"
     }
 
 
@@ -356,7 +358,7 @@ def test_a_pause_in_one_process_is_answered_in_another(
     first.invoke(a_turn(copilot, "Sign off CLM-1008"))
     conversation_id = copilot.last_payload()["conversation_id"]
     turn_id = latest(copilot.read(conversation_id))["turn_id"]
-    copilot.answer_in_the_app(conversation_id, turn_id, "sign_off")
+    copilot.answer_in_the_app(conversation_id, turn_id, "confirm")
     copilot.model = stub("Paid.")
     second = copilot_app()
     assert second.module is not first.module
@@ -398,7 +400,7 @@ def test_the_app_and_the_copilot_on_the_laptop_end_to_end(
         assert sent.status_code == 202
         paused = ended(dashboard, conversation_id)
         assert paused["status"] == "waiting_for_confirmation"
-        answer(dashboard, conversation_id, paused["turn_id"], "sign_off", headers)
+        answer(dashboard, conversation_id, paused["turn_id"], "confirm", headers)
         assert ended(dashboard, conversation_id)["answer"] == "Paid."
     assert [p["amount"] for p in payments_of("CLM-1008")] == [2240.0]
     decision = client.get("/api/claims/CLM-1008").json()["decision"]

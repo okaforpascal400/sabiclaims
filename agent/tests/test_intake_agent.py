@@ -15,7 +15,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from agent import connection, identity
 from agent.entrypoint import NO_INTAKE_KEY
@@ -34,7 +34,8 @@ from agent.screening import SCREEN_INSTRUCTIONS as CLAIM_SCREEN_INSTRUCTIONS
 from agent.tests.intake_driver import FLAG_ME, Intake, reading
 from agent.tests.invoking import HEALTH
 from agent.tests.stubs import StubModel, call, on_openrouter, stub
-from backend.database import chat_messages, drafts, engine, intake_model_calls
+from backend.database import chat_messages, drafts, engine, intake_model_calls, now
+from backend.models import MessageKind
 from backend.tests.claim_requests import record_decision, start
 from backend.tests.intake_requests import (
     TYLERS_POLICY,
@@ -222,6 +223,29 @@ def test_the_messages_from_before_the_chat_was_confirmed_reach_the_model(chat):
     assert "1995" not in chat.prompts_text()
     assert "Tyler Brooks" in prompt[0].content
     assert chat.replies()[-1] == "Sorry to hear that. Which flight was it?"
+
+
+def test_what_a_handler_wrote_is_in_the_instructions_and_never_the_messages(chat):
+    chat.conversation = stub("Which flight was it?", "Thanks, Tyler.")
+    chat.confirm()
+    chat.work()
+    assert "claims handlers" not in chat.conversation.prompts[0][0].content
+    written = "We don't need\nthe taxi receipt."
+    with engine().begin() as db:
+        reply = {
+            "chat_id": chat.chat_id,
+            "direction": "out",
+            "kind": MessageKind.HANDLER_REPLY,
+            "text": written,
+            "buttons": [],
+            "created_at": now(),
+        }
+        db.execute(insert(chat_messages).values(**reply))
+    chat.write("Do you need my taxi receipt?")
+    chat.work()
+    system, *messages = chat.conversation.prompts[1]
+    assert "- We don't need the taxi receipt." in system.content
+    assert "taxi receipt." not in "".join(str(m.content) for m in messages)
 
 
 def test_an_unreadable_photo_is_asked_for_again_and_a_readable_one_attached(chat):

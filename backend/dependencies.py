@@ -1,16 +1,16 @@
 """The FastAPI dependencies the backend's routers share: the database, the gates on
 who may call each route (the agent with its key, a signed-in handler, either, or
-the intake side with its own key), the handler signed in and their own sign-in, the
-view-only handler who may only read, and the senior handler an action needs."""
+the intake side with its own key), the handler signed in, the Copilot with its pass,
+the view-only handler who may only read, and the senior handler an action needs."""
 
 from collections.abc import Callable, Generator
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Connection, RowMapping, select
 
-from backend import api_key, auth, demo_pass
+from backend import api_key, auth, copilot_pass, demo_pass
 from backend.database import engine, handlers
 from backend.lookups import current_settings
 from backend.models import Handler
@@ -25,6 +25,9 @@ THE_AGENTS_REQUEST = (
 )
 NEEDS_THE_INTAKE_KEY = "This needs the intake side's key"
 NOT_A_DEMO = "The demo login is closed"
+NOT_THE_COPILOTS = "The Copilot can't do this itself. It can only propose it."
+ANOTHER_CONVERSATION = "A Copilot pass reaches only its own conversation"
+ONLY_THE_COPILOTS = "Only the Copilot records its own turns"
 VIEW_ONLY = "Demo login: view only. {name} can look at everything but change nothing."
 # The methods that only read, the one kind of request a view-only handler may send.
 READS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -62,12 +65,17 @@ AgentKeyHeader = Annotated[str | None, Depends(agent_key_header)]
 
 
 def handler_with(token: str, db: Connection, method: str) -> Handler:
-    """Return the handler signed in with a token, a Supabase sign-in or a demo pass,
-    or raise a 401 when the token isn't valid, or a 403 when no handler has its
-    email, a pass's guest isn't view-only, or a view-only handler's request would do
-    more than read."""
+    """Return the handler signed in with a token, a Supabase sign-in, a demo pass or
+    a Copilot pass, or raise a 401 when the token isn't valid, or a 403 when no
+    handler has its email, a demo pass's guest isn't view-only, or a request from a
+    view-only handler or the Copilot would do more than read."""
     if demo_pass.is_a_pass(token):
         return guest_with(token, db, method)
+    if copilot_pass.is_a_pass(token):
+        handler = the_copilot_with(token, db).handler
+        if method not in READS:
+            raise HTTPException(403, NOT_THE_COPILOTS)
+        return handler
     try:
         email = auth.email_of(token)
     except auth.NotSignedIn as error:
@@ -96,6 +104,29 @@ def guest_with(token: str, db: Connection, method: str) -> Handler:
     return only_reading(handler, method)
 
 
+class TheCopilot(NamedTuple):
+    """The Copilot as its pass lets it in: the handler it works for and the one
+    conversation it works in."""
+
+    handler: Handler
+    conversation_id: str
+
+
+def the_copilot_with(token: str, db: Connection) -> TheCopilot:
+    """Return who a Copilot pass works for and where, or raise a 401 for a pass that
+    isn't valid or whose handler is gone, or a 403 for a view-only handler, who
+    never gets one."""
+    try:
+        allowed = copilot_pass.read(token)
+    except copilot_pass.NotAPass as error:
+        raise HTTPException(401, NOT_SIGNED_IN, headers=BEARER_CHALLENGE) from error
+    query = select(handlers).where(handlers.c.handler_id == allowed.handler_id)
+    row = db.execute(query).mappings().first()
+    if row is None:
+        raise HTTPException(401, NOT_SIGNED_IN, headers=BEARER_CHALLENGE)
+    return TheCopilot(only_reading(row, "POST"), allowed.conversation_id)
+
+
 def only_reading(handler: RowMapping, method: str) -> Handler:
     """Return the handler, or raise a 403 when a view-only handler's request would
     do more than read."""
@@ -122,13 +153,35 @@ def signed_in_handler(
     return handler
 
 
-def sign_in_of(
+def the_copilot(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
-    handler: Annotated[Handler, Depends(signed_in_handler)],
-) -> str:
-    """Return the signed-in handler's own access token, which the app passes on to
-    the Copilot, so it works as the handler signed in."""
-    return credentials.credentials
+    db: Database,
+    key: Annotated[
+        str | None, Header(alias=API_KEY_HEADER, include_in_schema=False)
+    ] = None,
+) -> TheCopilot:
+    """Let through the Copilot with its pass, and refuse any other request with a
+    403, a handler's own sign-in included, so nobody else writes the Copilot's
+    records."""
+    if api_key.is_the_agents(key) or not copilot_pass.is_a_pass(
+        credentials.credentials
+    ):
+        raise HTTPException(403, ONLY_THE_COPILOTS)
+    return the_copilot_with(credentials.credentials, db)
+
+
+def in_its_conversation(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+    db: Database,
+) -> None:
+    """Refuse the Copilot any conversation but its pass's, and the list of them. A
+    handler's own sign-in passes."""
+    if not copilot_pass.is_a_pass(credentials.credentials):
+        return
+    own = the_copilot_with(credentials.credentials, db).conversation_id
+    if request.path_params.get("conversation_id") != own:
+        raise HTTPException(403, ANOTHER_CONVERSATION)
 
 
 def the_agent(key: AgentKeyHeader) -> None:
@@ -167,14 +220,14 @@ def handler_or_agent(
 # route's dependencies: one only the agent's side calls, one both the dashboard
 # and the agent call, one only the dashboard calls, and one only the intake side
 # calls. A route that needs the handler takes SignedIn, or senior(action), as a
-# parameter instead.
+# parameter instead, and one only the Copilot calls takes FromTheCopilot.
 AgentKey = Depends(the_agent)
 IntakeKey = Depends(the_intake_side)
 HandlerOrAgent = Depends(handler_or_agent)
 SignedInHandler = Depends(signed_in_handler)
 SignedIn = Annotated[Handler, Depends(signed_in_handler)]
-# The signed-in handler's own token, for a route that passes it on to the Copilot.
-SignIn = Annotated[str, Depends(sign_in_of)]
+FromTheCopilot = Annotated[TheCopilot, Depends(the_copilot)]
+InItsConversation = Depends(in_its_conversation)
 
 
 def senior(action: str) -> Callable[[Handler, Connection], Handler]:

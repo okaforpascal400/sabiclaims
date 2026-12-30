@@ -12,6 +12,7 @@ node_modules
 **/tests
 dashboard
 e2e
+evaluation
 labs
 guides
 setup

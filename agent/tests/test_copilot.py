@@ -1,6 +1,6 @@
-"""The Copilot's loop: its lookups and actions, each a card, refusals passed on to
-the model, one tool at a time, a turn's model calls limited, a failed turn and a
-message after it, and the handler's sign-in on every request it sends."""
+"""The Copilot's loop: its lookups, each a card, refusals passed on to the model, one
+tool at a time, a turn's model calls limited, and a failed turn and a message after
+it."""
 
 import itertools
 import json
@@ -16,7 +16,7 @@ from agent.tests.copilot_driver import Copilot
 from agent.tests.stubs import USAGE, call, stub
 from backend.tests.claim_requests import held
 from backend.tests.copilot_requests import latest, started
-from backend.tests.run_requests import another_running_dispatch, fail_run, run_path
+from backend.tests.run_requests import another_running_dispatch
 from backend.tests.sign_in import DANA, MARCUS, OTHER_KEY, token
 
 WHY = "Why does CLM-1003 need me?"
@@ -80,63 +80,6 @@ def test_a_refusal_goes_back_to_the_model(copilot: Copilot):
     assert refusal.text == "Refused: A dispatch is running"
 
 
-def run_started(client, copilot: Copilot) -> dict:
-    """The run the model was told it started, as the agent reads it."""
-    started = json.loads(copilot.model.prompts[1][-1].text)
-    run = client.get(run_path(started["run_id"])).json()
-    assert started == {"run_id": run["run_id"], "number": run["number"]}
-    fail_run(client, run["run_id"])
-    return run
-
-
-def test_starts_with_the_agents_asked_for_or_the_settings(client, copilot: Copilot):
-    copilot.model = stub(call("start_dispatch", agents=10), "Started.")
-    copilot.ask("Work the queue with 10 agents")
-    run = run_started(client, copilot)
-    assert (run["kind"], run["agents"]) == ("dispatch", 10)
-    copilot.model = stub(call("start_dispatch", agents=None), "Started.")
-    copilot.ask("Work the queue")
-    assert run_started(client, copilot)["agents"] == 25
-    copilot.model = stub(
-        call("start_evaluation", evaluation_set="held_out", tiny=True, agents=None),
-        "Started.",
-    )
-    copilot.ask("Evaluate the held-out set's tiny claims")
-    run = run_started(client, copilot)
-    assert (run["kind"], run["evaluation_set"], run["tiny"], run["agents"]) == (
-        "evaluation",
-        "held_out",
-        True,
-        25,
-    )
-
-
-NOTE = "Check the hotel receipts again."
-
-
-def test_a_send_back_as_the_handler_who_asks(client, copilot: Copilot, agent_calls):
-    held(client, "CLM-1008", 2240.0)
-    copilot.model = stub(
-        call("send_back_claim", claim_id="CLM-1008", note=NOTE), "Sent back."
-    )
-    [turn] = copilot.ask("Send CLM-1008 back")["turns"]
-    assert cards_of(turn) == [("send_back_claim", f"CLM-1008 {NOTE}", "done")]
-    [sent_back] = client.get("/api/claims/CLM-1008").json()["sent_back_decisions"]
-    assert (sent_back["note"], sent_back["sent_back_by"]) == (NOTE, "Dana Whitfield")
-    assert agent_calls[-1] == {"operation": "resume_claim", "claim_id": "CLM-1008"}
-    held(client, "CLM-1011", 1150.0)
-    copilot.model = stub(
-        call("send_back_claim", claim_id="CLM-1011", note=NOTE), "I can't."
-    )
-    [turn] = copilot.ask("Send CLM-1011 back", email=MARCUS)["turns"]
-    [card] = turn["steps"]
-    assert (card["status"], card["reason"]) == (
-        "refused",
-        "Only a handler who can sign off payouts over $1,000.00 can send this back. "
-        "Marcus Oyelaran can't.",
-    )
-
-
 def test_one_tool_at_a_time_in_order(client, copilot: Copilot):
     held(client, "CLM-1003", 3750.0)
     calls = [
@@ -172,7 +115,7 @@ def test_a_turn_makes_25_model_calls_at_most(copilot: Copilot):
 
 
 def test_a_failed_turn_and_a_message_after_it(copilot: Copilot, monkeypatch):
-    def broken(sign_in):
+    def broken(copilot_pass):
         raise RuntimeError("The queue broke\nwith a long story")
 
     monkeypatch.setattr(app_api, "list_claims", broken)
@@ -196,7 +139,7 @@ def test_a_failed_turn_and_a_message_after_it(copilot: Copilot, monkeypatch):
     assert isinstance(closed, ToolMessage)
     assert (closed.tool_call_id, closed.text) == (
         asked.tool_calls[0]["id"],
-        "This step stopped before it finished",
+        turns.STOPPED_STEP,
     )
     assert message.text == "Try again"
     calls = {c["id"] for m in sent if isinstance(m, AIMessage) for c in m.tool_calls}
@@ -234,7 +177,7 @@ def test_the_gateway_route_for_the_context_layer(
     assert cards_of(turn) == [("read_section", "policy_wording 3", "done")]
 
 
-def test_the_copilots_tools(copilot: Copilot):
+def test_the_copilots_tools_and_the_actions_it_can_propose(copilot: Copilot):
     copilot.model = stub("Hello.")
     copilot.ask("Hello")
     [bound] = copilot.model.bound_tools
@@ -260,14 +203,16 @@ def test_the_copilots_tools(copilot: Copilot):
         "list_evaluations",
         "get_settings",
         "wait_for_run",
-        "start_dispatch",
-        "start_evaluation",
-        "send_back_claim",
-        "check_success_criteria",
         "remember",
         "list_notes",
         "forget",
         "sign_off_claim",
+        "send_back_claim",
+        "start_dispatch",
+        "start_evaluation",
+        "check_success_criteria",
+        "change_settings",
+        "reply_to_customer",
     ]
     for tool in COPILOT_TOOLS:
         assert tool.description, tool.name
@@ -301,6 +246,8 @@ def test_the_copilots_tools(copilot: Copilot):
         "send_back_claim": "action",
         "sign_off_claim": "action",
         "check_success_criteria": "action",
+        "change_settings": "action",
+        "reply_to_customer": "action",
     }
 
 
@@ -353,21 +300,21 @@ def test_the_model_is_the_one_the_app_names(monkeypatch):
     assert (model.model_name, model.reasoning_effort) == ("openai/gpt-6-luna", "low")
 
 
-def test_a_sign_in_that_runs_out_partway_leaves_the_turn_for_the_app_to_stop(
+def test_a_pass_that_runs_out_partway_leaves_the_turn_for_the_app_to_stop(
     copilot: Copilot, monkeypatch
 ):
-    """Once the sign-in runs out, the app refuses every call made with it, so the
+    """Once the pass runs out, the app refuses every call made with it, so the
     Copilot can't mark the card or the turn failed: the turn stops at once, with
     no more model calls, and the app shows it working until it reads as stopped."""
     call_as = app_api.call_as
     ran_out = False
 
-    def runs_out_at_the_queue(sign_in: str, method: str, path: str, **request):
+    def runs_out_at_the_queue(copilot_pass: str, method: str, path: str, **request):
         nonlocal ran_out
         ran_out = ran_out or path == "/claims"
         if ran_out:
             raise Refused(401, "The sign-in isn't valid. Please sign in again.")
-        return call_as(sign_in, method, path, **request)
+        return call_as(copilot_pass, method, path, **request)
 
     monkeypatch.setattr(app_api, "call_as", runs_out_at_the_queue)
     copilot.model = stub(call("list_claims"), "Never asked.")

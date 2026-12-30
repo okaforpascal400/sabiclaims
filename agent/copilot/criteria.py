@@ -1,14 +1,14 @@
 """The three success criteria we agreed when the pilot started, checked in code:
-an evaluation of the whole held-out set, started with our settings' claim agents
-and waited for, its measures, our accuracy objective, and the app's count of
+the evaluation of the whole held-out set that the app started once the handler
+confirmed, waited for, its measures, our accuracy objective, and the app's count of
 payouts over the limit, then the table of figures and one line on whether all
 three are met. Every figure is worked out here, never by the model."""
 
 import math
 from typing import Any, NamedTuple
 
-from agent.app_terms import HELD_OUT
 from agent.copilot import app_api, waiting
+from agent.copilot.app_api import ActionResult
 
 STRAIGHT_THROUGH_TARGET = 0.70
 COULDNT_START = "The evaluation couldn't start: {reason}"
@@ -57,12 +57,6 @@ def as_set(share: float) -> str:
 
 # The straight-through target as the Copilot says it.
 STRAIGHT_THROUGH = percent(STRAIGHT_THROUGH_TARGET)
-
-
-def start(sign_in: str, agents: int) -> str:
-    """Start an evaluation of the whole held-out set with the claim agents given,
-    and return its run's id, or raise the app's refusal."""
-    return app_api.start_evaluation(sign_in, HELD_OUT, False, agents)["run_id"]
 
 
 def figures_of(went: dict[str, Any]) -> Figures | str:
@@ -131,19 +125,19 @@ def answer(table: list[Row]) -> str:
     return "\n".join([HEADER, *lines]) + f"\n\n{verdict(table)}"
 
 
-def evaluated(sign_in: str, agents: int) -> Figures | str:
-    """Start the evaluation, wait for it and read its figures, or say why there are
-    none, as when the app refuses to start it."""
-    try:
-        run_id = start(sign_in, agents)
-    except app_api.Refused as refused:
-        return COULDNT_START.format(reason=refused.detail)
-    return figures_of(waiting.how_it_went(sign_in, waiting.wait_for(sign_in, run_id)))
+def evaluated(copilot_pass: str, started: ActionResult) -> Figures | str:
+    """Wait for the evaluation the app started once the handler confirmed, and read
+    its figures, or say why there are none, as when the app couldn't start it."""
+    if started["run_id"] is None:
+        return COULDNT_START.format(reason=started["text"])
+    run = waiting.wait_for(copilot_pass, started["run_id"])
+    return figures_of(waiting.how_it_went(copilot_pass, run))
 
 
-def check(sign_in: str) -> str:
-    """Check the three criteria as the handler signed in and give the answer."""
-    settings = app_api.get_settings(sign_in)["current"]
-    figures = evaluated(sign_in, settings["agents"])
-    over = app_api.count_payouts_over_limit(sign_in)
-    return answer(rows(figures, settings["objectives"]["accuracy"], over))
+def check(copilot_pass: str, started: ActionResult) -> str:
+    """Check the three criteria with the evaluation the app started for them, given
+    as what came of starting it, and give the answer."""
+    objective = app_api.get_settings(copilot_pass)["current"]["objectives"]["accuracy"]
+    figures = evaluated(copilot_pass, started)
+    over = app_api.count_payouts_over_limit(copilot_pass)
+    return answer(rows(figures, objective, over))

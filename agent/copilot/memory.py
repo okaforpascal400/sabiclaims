@@ -1,7 +1,7 @@
 """The Copilot's memory of each handler: the short notes it keeps on how they like to
 work, in LangGraph's Postgres store on the Copilot's connection pool, each handler's
 under a namespace of their own. Every function takes the one handler's id, which
-comes from their sign-in, and reaches no other's notes."""
+comes from the Copilot's pass, and reaches no other's notes."""
 
 from hashlib import sha256
 from typing import TypedDict

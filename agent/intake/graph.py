@@ -320,7 +320,9 @@ def call_model(
         message = f"The intake agent made {calls} model calls without finishing"
         raise TooManyModelCalls(message)
     context = runtime.context
-    system = SystemMessage(instructions_for(context.customer_name))
+    system = SystemMessage(
+        instructions_for(context.customer_name, context.handler_replies)
+    )
     reply = llm.invoke([system, *state["messages"]])
     record(context.chat_id, "conversation", named, reply)
     return {"messages": [reply], "model_calls": 1}

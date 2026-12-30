@@ -18,6 +18,7 @@ from backend.tests.claim_requests import decide, start
 from backend.tests.dashboard_reads import read
 from backend.tests.gates import (
     AGENT_OPERATIONS,
+    COPILOT_OPERATIONS,
     HANDLER_OPERATIONS,
     INTAKE_EVALUATION_OPERATIONS,
     INTAKE_OPERATIONS,
@@ -37,6 +38,7 @@ SECURITY = {
     "the agent's key": [{"APIKeyHeader": []}],
     "the key or a sign-in": [{"APIKeyHeader": []}, {"HTTPBearer": []}],
     "a sign-in": [{"HTTPBearer": []}],
+    "the Copilot's pass": [{"HTTPBearer": []}],
     "the intake key": [{"IntakeKeyHeader": []}],
 }
 GATES = {
@@ -44,6 +46,7 @@ GATES = {
     "the agent's key": AGENT_OPERATIONS,
     "the key or a sign-in": set(SHARED_READS),
     "a sign-in": set(HANDLER_OPERATIONS),
+    "the Copilot's pass": set(COPILOT_OPERATIONS),
     "the intake key": set(INTAKE_OPERATIONS) | set(INTAKE_EVALUATION_OPERATIONS),
 }
 

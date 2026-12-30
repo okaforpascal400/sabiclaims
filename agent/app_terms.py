@@ -15,7 +15,6 @@ RunStatus = Literal["running", "finished", "stopped"]
 RUNNING: RunStatus = "running"
 STOPPED: RunStatus = "stopped"
 EvaluationSet = Literal["evaluation", "held_out"]
-HELD_OUT: EvaluationSet = "held_out"
 # The data dictionary's kinds of document.
 DocumentType = Literal[
     "carrier_report",

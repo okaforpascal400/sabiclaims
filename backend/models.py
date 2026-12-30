@@ -996,8 +996,22 @@ class CardStatus(StrEnum):
 
 
 class ConfirmationAnswer(StrEnum):
-    SIGN_OFF = "sign_off"
+    CONFIRM = "confirm"
     CANCEL = "cancel"
+
+
+class ProposedAction(StrEnum):
+    """What the Copilot may propose, by the name of the tool the model asks with:
+    everything that changes something, and nothing happens until the handler
+    confirms it."""
+
+    SIGN_OFF = "sign_off_claim"
+    SEND_BACK = "send_back_claim"
+    START_DISPATCH = "start_dispatch"
+    START_EVALUATION = "start_evaluation"
+    CHECK_CRITERIA = "check_success_criteria"
+    CHANGE_SETTINGS = "change_settings"
+    REPLY = "reply_to_customer"
 
 
 class MessageRequest(BaseModel):
@@ -1009,13 +1023,42 @@ class ConfirmationRequest(BaseModel):
     answer: ConfirmationAnswer
 
 
-class Confirmation(BaseModel):
-    """A sign-off waiting for the handler's confirmation, from the app's records."""
+class Fact(BaseModel):
+    """One line of a card: what it is and its value, such as Amount, $3,750.00."""
 
-    claim_id: str
-    customer_name: str
-    payout: float
-    reason: str
+    label: str
+    value: str
+
+
+class Confirmation(BaseModel):
+    """An action waiting for the handler's confirmation, its card filled in from the
+    app's records."""
+
+    action: ProposedAction
+    claim_id: str | None = Field(description="The claim it's about, if any")
+    facts: list[Fact]
+    text: str | None = Field(
+        description="A held decision's reason, or the whole note or message to send"
+    )
+
+
+class ActionStatus(StrEnum):
+    """How an action the handler confirmed went: done, refused by the app, or not
+    known, when it failed or its answer was lost partway."""
+
+    DONE = "done"
+    REFUSED = "refused"
+    UNKNOWN = "unknown"
+
+
+class ActionResult(BaseModel):
+    """What came of an action the handler confirmed, as the app carried it out."""
+
+    status: ActionStatus
+    text: str = Field(description="What was done, or why it wasn't")
+    run_id: str | None = Field(
+        default=None, description="The dispatch or evaluation it started, if any"
+    )
 
 
 class CopilotStep(BaseModel):
@@ -1054,6 +1097,7 @@ class CopilotTurn(BaseModel):
     confirmation: Confirmation | None
     confirmation_answer: ConfirmationAnswer | None
     canceled_because: str | None
+    confirmation_result: ActionResult | None
     steps: list[CopilotStep]
 
 
@@ -1096,8 +1140,86 @@ class TurnFinishRequest(BaseModel):
     cost: float = Field(ge=0, description="In US dollars, as OpenRouter reports it")
 
 
-class PauseRequest(BaseModel):
-    claim_id: str = Field(description="The claim the sign-off waits on")
+class SignOffProposal(BaseModel):
+    action: Literal[ProposedAction.SIGN_OFF]
+    claim_id: str
+
+
+class SendBackProposal(SendBackRequest):
+    action: Literal[ProposedAction.SEND_BACK]
+    claim_id: str
+
+
+AgentsOrSettings = Annotated[
+    Agents | None,
+    Field(description="How many claim agents, or null for our settings' number"),
+]
+
+
+class DispatchProposal(BaseModel):
+    action: Literal[ProposedAction.START_DISPATCH]
+    agents: AgentsOrSettings
+
+
+class EvaluationProposal(BaseModel):
+    action: Literal[ProposedAction.START_EVALUATION]
+    evaluation_set: EvaluationSet
+    tiny: bool
+    agents: AgentsOrSettings
+
+
+class CriteriaProposal(BaseModel):
+    action: Literal[ProposedAction.CHECK_CRITERIA]
+    agents: AgentsOrSettings
+
+
+class SettingName(StrEnum):
+    """Each of our settings, by its place in the settings' values."""
+
+    APPROVAL_LIMIT = "approval_limit"
+    ACCURACY_OBJECTIVE = "objectives.accuracy"
+    GRADE_OBJECTIVE = "objectives.grade"
+    ACCURACY_NOISE = "noise.accuracy"
+    GRADE_NOISE = "noise.grade"
+    COST_NOISE = "noise.cost_per_claim"
+    TIME_NOISE = "noise.seconds_per_claim"
+    ACCURACY_TOLERANCE = "tolerance.accuracy"
+    GRADE_TOLERANCE = "tolerance.grade"
+    COST_TOLERANCE = "tolerance.cost_per_claim"
+    TIME_TOLERANCE = "tolerance.seconds_per_claim"
+    SPENDING_LIMIT = "spending_limit"
+    AGENTS = "agents"
+
+
+class SettingChange(BaseModel):
+    setting: SettingName
+    value: float = Field(description="In the units the settings are read in")
+
+
+class SettingsProposal(BaseModel):
+    action: Literal[ProposedAction.CHANGE_SETTINGS]
+    changes: list[SettingChange] = Field(min_length=1)
+
+
+class ReplyProposal(BaseModel):
+    action: Literal[ProposedAction.REPLY]
+    claim_id: str = Field(description="The claim whose customer it goes to")
+    text: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_LENGTH),
+    ] = Field(description="The message, as the customer will read it")
+
+
+ActionProposal = Annotated[
+    SignOffProposal
+    | SendBackProposal
+    | DispatchProposal
+    | EvaluationProposal
+    | CriteriaProposal
+    | SettingsProposal
+    | ReplyProposal,
+    Field(discriminator="action"),
+]
 
 
 class TurnFailureRequest(BaseModel):
@@ -1338,7 +1460,8 @@ class Direction(StrEnum):
 
 class MessageKind(StrEnum):
     """What a chat's message is: the customer's text, photo, PDF, voice note or
-    press of a button, or our reply, summary, buttons or template."""
+    press of a button, or our reply, summary, buttons or template, or a claims
+    handler's own reply."""
 
     TEXT = "text"
     PHOTO = "photo"
@@ -1349,6 +1472,7 @@ class MessageKind(StrEnum):
     SUMMARY = "summary"
     BUTTONS = "buttons"
     TEMPLATE = "template"
+    HANDLER_REPLY = "handler_reply"
 
 
 class SummaryButton(StrEnum):
@@ -1531,6 +1655,10 @@ class IntakeTurn(BaseModel):
     operation: IntakeOperation
     status: IntakeTurnStatus
     messages: list[IntakeMessage]
+    handler_replies: list[str] = Field(
+        description="What claims handlers have written to the customer in this chat, "
+        "oldest first"
+    )
 
 
 ChatText = Annotated[

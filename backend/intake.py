@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Connection, RowMapping, select, update
 
-from backend import chat_turns, drafts, outbox, whatsapp
+from backend import chat_turns, drafts, outbox, replies, whatsapp
 from backend.chats import confirmed_chat
 from backend.configuration import SCREENING_MODEL
 from backend.database import (
@@ -190,7 +190,7 @@ def submit_draft(chat: Chat, db: Database) -> MyClaim:
     return MyClaim(**drafts.submit(db, chat) | {"status": Status.WAITING})
 
 
-def turn_of(db: Connection, turn: RowMapping) -> IntakeTurn:
+def turn_of(db: Connection, chat: RowMapping, turn: RowMapping) -> IntakeTurn:
     """A turn with the customer's messages it takes, in the order they came."""
     query = (
         select(
@@ -219,13 +219,14 @@ def turn_of(db: Connection, turn: RowMapping) -> IntakeTurn:
         operation=turn["operation"],
         status=chat_turns.status_of(turn),
         messages=messages,
+        handler_replies=replies.replies_in(db, chat),
     )
 
 
 @router.get(TURN, operation_id="get_intake_turn")
 def get_intake_turn(chat: Chat, turn_id: str, db: Database) -> IntakeTurn:
     """Get one of the chat's turns, with the customer's messages it takes."""
-    return turn_of(db, chat_turns.turn_in(db, chat["chat_id"], turn_id))
+    return turn_of(db, chat, chat_turns.turn_in(db, chat["chat_id"], turn_id))
 
 
 @router.post(TURN + "/replies", operation_id="send_reply")
@@ -235,7 +236,7 @@ def send_reply(
     """Send the customer a reply in a turn that is working."""
     turn = chat_turns.working_turn(db, chat["chat_id"], turn_id)
     outbox.send(db, chat, Outgoing(MessageKind.REPLY, request.text))
-    return turn_of(db, turn)
+    return turn_of(db, chat, turn)
 
 
 @router.post(TURN + "/finish", operation_id="finish_intake_turn")
@@ -243,7 +244,7 @@ def finish_intake_turn(chat: Chat, turn_id: str, db: Database) -> IntakeTurn:
     """Finish a working turn, opening the next for any message that came meanwhile."""
     turn = chat_turns.working_turn(db, chat["chat_id"], turn_id)
     chat_turns.finish(db, turn)
-    return turn_of(db, chat_turns.turn_in(db, chat["chat_id"], turn_id))
+    return turn_of(db, chat, chat_turns.turn_in(db, chat["chat_id"], turn_id))
 
 
 @router.post(TURN + "/failure", operation_id="fail_intake_turn")
@@ -253,7 +254,7 @@ def fail_intake_turn(
     """Fail a working turn with why; its messages wait for the customer's next."""
     chat_turns.working_turn(db, chat["chat_id"], turn_id)
     chat_turns.fail(db, turn_id, request.reason)
-    return turn_of(db, chat_turns.turn_in(db, chat["chat_id"], turn_id))
+    return turn_of(db, chat, chat_turns.turn_in(db, chat["chat_id"], turn_id))
 
 
 def customers_message(db: Connection, chat_id: str, message_id: int) -> RowMapping:
@@ -285,7 +286,9 @@ def take_in_message(
         .where(chat_messages.c.message_id == message_id)
         .values(**request.model_dump(), taken_in_at=now())
     )
-    [taken] = [m for m in turn_of(db, turn).messages if m.message_id == message_id]
+    [taken] = [
+        m for m in turn_of(db, chat, turn).messages if m.message_id == message_id
+    ]
     return taken
 
 
