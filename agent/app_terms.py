@@ -14,6 +14,10 @@ EVALUATION: RunKind = "evaluation"
 RunStatus = Literal["running", "finished", "stopped"]
 RUNNING: RunStatus = "running"
 STOPPED: RunStatus = "stopped"
+# Who decides a claim the check for hidden instructions flags, and how that check's
+# step on the claim starts.
+CHECK_DECIDES = "Security check"
+INSTRUCTIONS_FOUND = "Instructions found."
 EvaluationSet = Literal["evaluation", "held_out"]
 # The data dictionary's kinds of document.
 DocumentType = Literal[

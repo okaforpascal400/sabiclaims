@@ -9,7 +9,7 @@ after every step on the conversation's thread."""
 
 import logging
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from http import HTTPStatus
 from typing import Annotated, Any, TypedDict, cast
@@ -356,17 +356,27 @@ def result_of(state: CopilotState) -> ActionResult:
     return state["confirmation"]["result"] or NO_RESULT
 
 
+def as_told(result: Mapping[str, Any], asked: ToolCall, words: str | None) -> str:
+    """What came of an action as the model is told it, with a message's words as the
+    handler left them on its card when they aren't the ones the model wrote."""
+    written = asked["args"].get("text")
+    if written is None or words == written:
+        return as_json(result)
+    return as_json({**result, "words_as_the_handler_left_them": words})
+
+
 def acted(state: CopilotState, runtime: Runtime[CopilotContext]) -> dict[str, Any]:
     """Answer the model's call with what came of the action the app carried out, on
     a card."""
     context, asked, result = runtime.context, action_asked(state), result_of(state)
+    told = as_told(result, asked, state["confirmation"]["text"])
     card = cards.start(context, asked["name"], asked["args"])
     if result["status"] == "done":
         cards.done(context, card, result["text"])
-        return {"messages": [ToolMessage(as_json(result), tool_call_id=asked["id"])]}
+        return {"messages": [ToolMessage(told, tool_call_id=asked["id"])]}
     record = cards.refused if result["status"] == "refused" else cards.failed
     record(context, card, result["text"])
-    answer = ToolMessage(as_json(result), tool_call_id=asked["id"], status="error")
+    answer = ToolMessage(told, tool_call_id=asked["id"], status="error")
     return {"messages": [answer]}
 
 

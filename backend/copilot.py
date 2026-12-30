@@ -134,10 +134,12 @@ def answer_confirmation(
     handler: SignedIn,
     db: Database,
 ) -> Conversation:
-    """Confirm or cancel the waiting action, which the app then carries out or not."""
+    """Confirm or cancel the waiting action, a reply as the handler left its text."""
     copilot_switch.check_on()
     turn_id = request.turn_id
     turn = conversations.waiting_turn(db, conversation_id, turn_id, handler)
+    if request.text is not None and request.answer == ConfirmationAnswer.CONFIRM:
+        turn = conversations.keep_edit(db, handler, turn, request.text)
     the_pass = pass_for(handler, conversation_id)
     recorded = conversations.record_answer(db, handler, turn, request.answer)
     ask = partial(

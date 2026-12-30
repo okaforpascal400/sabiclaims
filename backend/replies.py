@@ -1,10 +1,11 @@
 """A claims handler's own reply to a customer on WhatsApp, in the chat the customer's
-claim came in on: who it may go to, when, and which amounts of money it may name,
-and what handlers have written in a chat, which the intake agent is told so it
-never contradicts them."""
+claim came in on, or one with no claim yet: who it may go to, when, which amounts of
+money it may name and what it may promise, and what handlers have written in a chat,
+which the intake agent is told so it never contradicts them."""
 
 import re
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from fastapi import HTTPException
 from sqlalchemy import Connection, RowMapping, select
@@ -12,9 +13,11 @@ from sqlalchemy import Connection, RowMapping, select
 from backend import outbox
 from backend.chats import confirmed_chat
 from backend.database import chat_messages
-from backend.lookups import find_claim
-from backend.models import Claim, MessageKind
+from backend.drafts import latest_draft
+from backend.held import claim_in_full
+from backend.models import Claim, DraftItem, MessageKind, ReplyProposal
 from backend.outbox import Outgoing
+from backend.promises import promised
 from backend.whatsapp_settings import cloud_api
 
 NOT_FROM_WHATSAPP = "Claim {claim_id} didn't come in on WhatsApp"
@@ -23,6 +26,8 @@ WINDOW_CLOSED = (
     "approved templates"
 )
 NOT_ON_THE_CLAIM = "{amounts} isn't an amount on claim {claim_id}"
+NOT_IN_THE_CHAT = "{amounts} isn't an amount on the claim this chat is making"
+ONE_OF_THEM = "A reply names the claim or the chat it's about, and not both"
 NOT_DELIVERED = "WhatsApp didn't take the message, so the customer hasn't got it"
 # An amount of money in a text: a figure with a currency before it or after it.
 CURRENCY = r"(?:US\$|\$|USD|EUR|GBP|€|£)"
@@ -53,44 +58,94 @@ def amounts_in(text: str) -> dict[str, int | None]:
     }
 
 
-def amounts_on(claim: Claim) -> set[int]:
-    """The amounts of money a claim's record holds, in cents: what was claimed, item
-    by item and in all, and the decision's payout with each line of its
-    calculation."""
+class About(NamedTuple):
+    """What a reply is about: its chat, and the claim it names or the chat last
+    made, or with none yet, the items of the claim the chat is making."""
+
+    chat: RowMapping
+    claim: Claim | None
+    items: list[DraftItem]
+
+
+def amounts_on(claim: Claim) -> list[float]:
+    """The amounts of money a claim's record holds: what was claimed, item by item
+    and in all, and the decision's payout with each line of its calculation."""
     amounts = [claim.amount_claimed, *(item.amount for item in claim.items)]
     if claim.decision:
         amounts.append(claim.decision.payout)
         if claim.decision.calculation:
             amounts += [line.amount for line in claim.decision.calculation.lines]
-    return {round(abs(amount) * 100) for amount in amounts}
+    return amounts
 
 
-def refuse_other_amounts(claim: Claim, text: str) -> None:
-    """Raise a 409 for a text naming an amount the claim's record doesn't hold."""
-    held = amounts_on(claim)
+def amounts_so_far(items: list[DraftItem]) -> list[float]:
+    """The amounts a claim still being made holds: each item's, as it's claimed, said
+    and shown on a document, and what they come to."""
+    each = [
+        amount
+        for item in items
+        for amount in (item.amount, item.stated_amount, item.document_amount)
+        if amount is not None
+    ]
+    return [*each, sum(item.amount for item in items)]
+
+
+def refuse_other_amounts(about: About, text: str) -> None:
+    """Raise a 409 for a text naming an amount our records don't hold for it."""
+    claim = about.claim
+    amounts = amounts_on(claim) if claim else amounts_so_far(about.items)
+    held = {round(abs(amount) * 100) for amount in amounts}
     wrong = [
         written for written, cents in amounts_in(text).items() if cents not in held
     ]
     if wrong:
+        said = " and ".join(wrong)
         raise HTTPException(
             409,
-            NOT_ON_THE_CLAIM.format(
-                amounts=" and ".join(wrong), claim_id=claim.claim_id
-            ),
+            NOT_ON_THE_CLAIM.format(amounts=said, claim_id=claim.claim_id)
+            if claim
+            else NOT_IN_THE_CHAT.format(amounts=said),
         )
 
 
-def open_chat(db: Connection, claim_id: str) -> RowMapping:
-    """The chat a claim came in on, when a handler may write in it now, or raise a
-    404, a 403 for a chat whose customer isn't confirmed, or a 409 for a claim from
-    elsewhere or a chat outside WhatsApp's 24-hour window."""
-    chat_id = find_claim(db, claim_id)["chat_id"]
-    if chat_id is None:
-        raise HTTPException(409, NOT_FROM_WHATSAPP.format(claim_id=claim_id))
-    chat = confirmed_chat(db, chat_id)
-    if not outbox.in_the_window(chat, datetime.now(UTC)):
+def check_text(about: About, text: str) -> None:
+    """Raise a 409 for a reply that names an amount of money, a payment or an
+    approval our records don't hold."""
+    refuse_other_amounts(about, text)
+    if because := promised(text, about.claim):
+        raise HTTPException(409, because)
+
+
+def about(db: Connection, reply: ReplyProposal) -> About:
+    """What a reply is about, or raise a 404, a 403 for a chat whose customer isn't
+    confirmed, a 409 for a claim from elsewhere, or a 422 for a reply that names both
+    a claim and a chat, or neither."""
+    if (reply.claim_id is None) == (reply.chat_id is None):
+        raise HTTPException(422, ONE_OF_THEM)
+    if reply.claim_id is not None:
+        claim = claim_in_full(db, reply.claim_id)
+        if claim.chat_id is None:
+            message = NOT_FROM_WHATSAPP.format(claim_id=claim.claim_id)
+            raise HTTPException(409, message)
+        return About(confirmed_chat(db, claim.chat_id), claim, [])
+    chat = confirmed_chat(db, str(reply.chat_id))
+    draft = latest_draft(db, chat["chat_id"])
+    if draft is None:
+        return About(chat, None, [])
+    if draft["claim_id"] is not None:
+        return About(chat, claim_in_full(db, draft["claim_id"]), [])
+    return About(chat, None, [DraftItem.model_validate(i) for i in draft["items"]])
+
+
+def open_chat(db: Connection, reply: ReplyProposal) -> About:
+    """What a reply is about, when a handler may send it now: inside WhatsApp's
+    24-hour window, with a text our records bear out. Otherwise raise a 409, or
+    whatever about() raises."""
+    found = about(db, reply)
+    if not outbox.in_the_window(found.chat, datetime.now(UTC)):
         raise HTTPException(409, WINDOW_CLOSED)
-    return chat
+    check_text(found, reply.text)
+    return found
 
 
 def goes_to_meta(chat: RowMapping) -> bool:

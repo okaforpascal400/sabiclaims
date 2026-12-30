@@ -84,10 +84,9 @@ REFUSAL = "refusal"
 # The check's result as the claim's first step, and the section and the maker of
 # the referral it makes when it finds an instruction, which sits outside the
 # versions of the claim agent.
-FOUND = "Instructions found. {reason}"
+FOUND = app_terms.INSTRUCTIONS_FOUND + " {reason}"
 NONE_FOUND = "No instructions found. {reason}"
 SECURITY_CHECK = "Security check: no section of the wording or the manual applies"
-CHECK_DECIDES = "Security check"
 # Who makes the claim agent's decisions: the version of its configuration.
 AGENT_DECIDES = "UnderCover Agent, version {number}"
 
@@ -194,7 +193,7 @@ def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
         payout=0,
         section=SECURITY_CHECK,
         reason=reason,
-        decided_by=CHECK_DECIDES,
+        decided_by=app_terms.CHECK_DECIDES,
     )
     return {"decision": claim["decision"], "status": claim["status"]}
 

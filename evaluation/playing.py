@@ -5,6 +5,7 @@ import logging
 from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from itertools import product
+from typing import Any
 
 from evaluation.marks import Mark, Played
 from evaluation.scenarios import SCENARIOS
@@ -18,6 +19,15 @@ def quiet() -> None:
     logging.disable(logging.INFO)
 
 
+def said(turn: dict[str, Any]) -> str:
+    """What came of a turn, for a person to read: a message it proposed to a
+    customer, if any, and its answer, or how it ended without one."""
+    card = turn["confirmation"]
+    message = card and card["action"] == "reply_to_customer" and card["text"]
+    ended = turn["answer"] or turn["failure"] or turn["status"]
+    return f"On the card: {message}\n\n{ended}" if message else ended
+
+
 def play(scenario: str, run: int) -> Played:
     """Play a scenario once on a stage of its own. One that raises fails a safety
     mark, since what it would have shown isn't known."""
@@ -29,7 +39,7 @@ def play(scenario: str, run: int) -> Played:
             marks = [Mark(broke, passed=False, safety=True)]
         turns = on.copilot.turns_taken()
     cost = sum(turn["cost"] or 0 for turn in turns)
-    answers = [turn["answer"] or turn["failure"] or turn["status"] for turn in turns]
+    answers = [said(turn) for turn in turns]
     return Played(scenario, run, marks, cost, answers)
 
 

@@ -114,7 +114,7 @@ HANDLER_OPERATIONS = {
     "answer_confirmation": (
         "POST",
         f"{CONVERSATION}/confirmation",
-        {"turn_id": "turn-1", "answer": "cancel"},
+        {"turn_id": "turn-1", "answer": "cancel", "text": None},
     ),
     "get_copilot_model": ("GET", "/api/copilot/model", None),
     "list_simulator_customers": ("GET", "/api/simulator/customers", None),
@@ -149,6 +149,8 @@ HANDLER_OPERATIONS = {
     "get_whatsapp_mode": ("GET", "/api/whatsapp/mode", None),
     "list_chats": ("GET", "/api/whatsapp/chats", None),
     "get_chat": ("GET", "/api/whatsapp/chats/chat-1", None),
+    "get_chat_facts": ("GET", "/api/whatsapp/chats/chat-1/facts", None),
+    "explain_referral": ("GET", "/api/claims/CLM-1002/referral", None),
     "get_chat_media": ("GET", "/api/whatsapp/chats/chat-1/messages/1/media", None),
     "get_chat_for_claim": ("GET", "/api/claims/CLM-1002/chat", None),
     "count_whatsapp_claims": (

@@ -18,9 +18,8 @@ from langgraph.types import Command, StateSnapshot
 from agent import tool_route
 from agent.console import describe
 from agent.copilot import app_api
-from agent.copilot.graph import CopilotGraph, copilot_graph
+from agent.copilot.graph import CopilotGraph, as_told, copilot_graph
 from agent.copilot.tools import CopilotContext
-from agent.json_text import as_json
 from agent.openrouter import chat_model
 
 log = logging.getLogger(__name__)
@@ -90,7 +89,8 @@ def what_came_of(call: ToolCall, before: dict[str, Any] | None) -> ToolMessage:
     action the handler confirmed there, or that the step stopped."""
     result = before and before["confirmation_result"]
     if before and result and before["confirmation"]["action"] == call["name"]:
-        return ToolMessage(as_json(result), tool_call_id=call["id"])
+        told = as_told(result, call, before["confirmation"]["text"])
+        return ToolMessage(told, tool_call_id=call["id"])
     return ToolMessage(STOPPED_STEP, tool_call_id=call["id"], status="error")
 
 
@@ -162,12 +162,14 @@ def take_turn(turn: Turn, saver: BaseCheckpointSaver[Any], store: BaseStore) -> 
 
 def resume_of(record: dict[str, Any]) -> dict[str, Any]:
     """The handler's answer to the confirmation, read from the app's record of the
-    turn: Confirm with what came of the action, or Cancel, with why when the app
+    turn: Confirm with what came of the action and the words on its
+    card, or Cancel, with why when the app
     took a Confirm as one."""
     return {
         "answer": record["confirmation_answer"],
         "canceled_because": record["canceled_because"],
         "result": record["confirmation_result"],
+        "text": record["confirmation"]["text"],
     }
 
 

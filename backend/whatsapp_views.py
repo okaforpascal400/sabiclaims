@@ -1,7 +1,8 @@
 """The WhatsApp chats as the team sees them: a chat with every message either way,
 what was read from each photo, each transcript, what the check found and each
 template, for the simulator's phone, the dashboard and the Copilot; the chats in a
-list; a message's photo, PDF or voice note; the claims that came in on WhatsApp;
+list; a message's photo, PDF or voice note; what our records hold of
+a chat; the claims that came in on WhatsApp;
 and whether the phone simulator is on."""
 
 from datetime import date
@@ -9,6 +10,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import Connection, RowMapping, select
 
+from backend.chat_facts import facts_of
 from backend.chats import find_chat
 from backend.database import chat_media, chat_messages, chats, claims, customers
 from backend.dependencies import Database, SignedInHandler
@@ -17,6 +19,7 @@ from backend.identity_check import digits_of
 from backend.lookups import find_claim
 from backend.media import media_of
 from backend.models import (
+    ChatFacts,
     ChatLine,
     ChatMessage,
     ChatStatus,
@@ -135,6 +138,12 @@ def list_chats(db: Database) -> list[ChatLine]:
 def get_chat(chat_id: str, db: Database) -> ChatView:
     """Get a chat with every message either way and what was read from each."""
     return view_of(db, find_chat(db, chat_id))
+
+
+@router.get(CHAT + "/facts", operation_id="get_chat_facts")
+def get_chat_facts(chat_id: str, db: Database) -> ChatFacts:
+    """Get what our records hold of a chat: its documents and its claims."""
+    return facts_of(db, find_chat(db, chat_id))
 
 
 @router.get(

@@ -120,7 +120,7 @@ def swarm(scripts, pause=0.0, fill=0):
     return SwarmModel(messages=iter(()), scripts=each, pause=pause, fill=fill)
 
 
-def call(name, text="", **args):
+def call(name, text="", /, **args):
     """A reply that calls one tool, with an id of its own as a real model gives."""
     tool_call = {"name": name, "args": args, "id": f"call-{next(CALL_IDS)}"}
     return AIMessage(content=text, tool_calls=[tool_call])

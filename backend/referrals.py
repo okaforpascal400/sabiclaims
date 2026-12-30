@@ -14,10 +14,9 @@ CHECK_STEP = "decision_check"
 # The referral's reason, which the handler sees and the customer is told in
 # claim_updates.REFERRED.
 REFERRED = "We check every claim before we pay it, and this one needs a handler."
-KEPT = (
-    "{found} Referred to a handler and not paid. The agent's section: {section}. "
-    "Its reason: {reason}"
-)
+# What marks the step of a check that referred the decision.
+NOT_PAID = "Referred to a handler and not paid."
+KEPT = f"{{found}} {NOT_PAID} The agent's section: {{section}}. Its reason: {{reason}}"
 
 
 class Finding(NamedTuple):

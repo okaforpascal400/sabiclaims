@@ -60,6 +60,10 @@ CHANGED = {
     ProposedAction.CHANGE_SETTINGS: "The settings changed since the card was shown",
     ProposedAction.REPLY: "The customer wrote again since the card was shown",
 }
+NO_CLAIM_YET = "None made in this chat yet"
+NOT_EDITABLE = "Only a message to a customer can be changed on its card"
+SENT = "Sent to the customer on WhatsApp"
+SENT_EDITED = "Sent to the customer on WhatsApp, as you changed it"
 NOTHING_WAITING = "No claim is waiting for a dispatch"
 WENT_WRONG = "It stopped partway, so check whether it was done"
 NOT_KNOWN = "Not known until a claim has been worked"
@@ -78,11 +82,13 @@ TINY = "{name}'s tiny claims"
 
 class Card(BaseModel):
     """A proposal as a turn keeps it: what the handler sees, the action it carries
-    out, and what in our records it rests on, which the handler isn't shown."""
+    out, what in our records it rests on, which the handler isn't shown, and whether
+    the handler changed its message."""
 
     shown: Confirmation
     proposal: ActionProposal
     basis: list[Any]
+    edited: bool = False
 
 
 def fact(label: str, value: object) -> Fact:
@@ -208,12 +214,9 @@ def settings_card(db: Connection, proposal: SettingsProposal) -> Card:
 
 
 def reply_card(db: Connection, proposal: ReplyProposal) -> Card:
-    """The card of a reply to a claim's customer, which rests on the last message
-    they sent."""
-    chat = replies.open_chat(db, proposal.claim_id)
-    replies.refuse_other_amounts(
-        held.claim_in_full(db, proposal.claim_id), proposal.text
-    )
+    """The card of a reply to a customer, which rests on the last message they
+    sent."""
+    chat, claim, _ = replies.open_chat(db, proposal)
     name = select(customers.c.name).where(
         customers.c.customer_id == chat["customer_id"]
     )
@@ -223,8 +226,11 @@ def reply_card(db: Connection, proposal: ReplyProposal) -> Card:
     return Card(
         shown=Confirmation(
             action=proposal.action,
-            claim_id=proposal.claim_id,
-            facts=[fact("To", db.execute(name).scalar_one())],
+            claim_id=claim and claim.claim_id,
+            facts=[
+                fact("To", db.execute(name).scalar_one()),
+                *([] if claim else [fact("Claim", NO_CLAIM_YET)]),
+            ],
             text=proposal.text,
         ),
         proposal=proposal,
@@ -250,6 +256,25 @@ def card_of(db: Connection, handler: Handler, proposal: ActionProposal) -> Card:
 
 
 # The handler's answer.
+
+
+def edited(db: Connection, turn: RowMapping, text: str) -> Card:
+    """A reply's card with the text the handler left on it, checked as the Copilot's
+    was, or raise a 409 for a text our records don't bear out, which leaves the card
+    waiting, or for the card of any other action."""
+    card = Card.model_validate(turn["confirmation"])
+    if not isinstance(card.proposal, ReplyProposal):
+        raise HTTPException(409, NOT_EDITABLE)
+    if text == card.proposal.text:
+        return card
+    replies.check_text(replies.about(db, card.proposal), text)
+    return card.model_copy(
+        update={
+            "shown": card.shown.model_copy(update={"text": text}),
+            "proposal": card.proposal.model_copy(update={"text": text}),
+            "edited": True,
+        }
+    )
 
 
 def why_lapsed(db: Connection, handler: Handler, turn: RowMapping) -> str | None:
@@ -319,9 +344,10 @@ def start_work(
     return done(f"Evaluation {run.number} started", run.run_id)
 
 
-def act(db: Connection, handler: Handler, proposal: ActionProposal) -> ActionResult:
-    """Carry an action out as the handler, through the function its button on the
-    dashboard uses, after the same check of who may."""
+def act(db: Connection, handler: Handler, card: Card) -> ActionResult:
+    """Carry a card's action out as the handler, through the function its button on
+    the dashboard uses, after the same check of who may."""
+    proposal = card.proposal
     check_allowed(db, handler, proposal.action)
     match proposal:
         case SignOffProposal():
@@ -336,9 +362,9 @@ def act(db: Connection, handler: Handler, proposal: ActionProposal) -> ActionRes
             configuration.change_settings(values, handler, db)
             return done("The settings are changed")
         case ReplyProposal():
-            chat = replies.open_chat(db, proposal.claim_id)
+            chat = replies.open_chat(db, proposal).chat
             if replies.send(db, chat, proposal.text):
-                return done("Sent to the customer on WhatsApp")
+                return done(SENT_EDITED if card.edited else SENT)
             return ActionResult(status=ActionStatus.REFUSED, text=replies.NOT_DELIVERED)
         case _:
             return start_work(db, proposal)
@@ -348,9 +374,9 @@ def carry_out(db: Connection, handler: Handler, turn: RowMapping) -> ActionResul
     """Carry out the action a turn's card showed and say what came of it, whatever
     happened: the app's own refusal, or not known when it failed or its answer was
     lost partway."""
-    proposal = Card.model_validate(turn["confirmation"]).proposal
+    card = Card.model_validate(turn["confirmation"])
     try:
-        return act(db, handler, proposal)
+        return act(db, handler, card)
     except MayHaveStarted as lost:
         return ActionResult(status=ActionStatus.UNKNOWN, text=str(lost.detail))
     except HTTPException as refusal:
@@ -358,5 +384,5 @@ def carry_out(db: Connection, handler: Handler, turn: RowMapping) -> ActionResul
         return ActionResult(status=ActionStatus.REFUSED, text=str(refusal.detail))
     except Exception:  # the card says it isn't known, and the log says why
         db.rollback()
-        log.exception("%s on turn %s failed", proposal.action, turn["turn_id"])
+        log.exception("%s on turn %s failed", card.proposal.action, turn["turn_id"])
         return ActionResult(status=ActionStatus.UNKNOWN, text=WENT_WRONG)

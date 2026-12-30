@@ -1014,6 +1014,13 @@ class ProposedAction(StrEnum):
     REPLY = "reply_to_customer"
 
 
+# A reply to a customer, as they will read it.
+MessageText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_LENGTH),
+]
+
+
 class MessageRequest(BaseModel):
     message: Message = Field(description="The handler's message to the Copilot")
 
@@ -1021,6 +1028,10 @@ class MessageRequest(BaseModel):
 class ConfirmationRequest(BaseModel):
     turn_id: str = Field(description="The turn whose confirmation card was shown")
     answer: ConfirmationAnswer
+    text: MessageText | None = Field(
+        description="A reply to a customer as the handler left it on its card, which "
+        "is what is sent, or null for the card as it was shown"
+    )
 
 
 class Fact(BaseModel):
@@ -1203,11 +1214,14 @@ class SettingsProposal(BaseModel):
 
 class ReplyProposal(BaseModel):
     action: Literal[ProposedAction.REPLY]
-    claim_id: str = Field(description="The claim whose customer it goes to")
-    text: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_LENGTH),
-    ] = Field(description="The message, as the customer will read it")
+    claim_id: str | None = Field(
+        description="The claim whose customer it goes to, or null to name the chat"
+    )
+    chat_id: str | None = Field(
+        description="The chat it goes to, such as one with no claim yet, or null to "
+        "name the claim"
+    )
+    text: MessageText = Field(description="The message, as the customer will read it")
 
 
 ActionProposal = Annotated[
@@ -1548,6 +1562,80 @@ class ChatLine(BaseModel):
     summary: str | None = Field(description="Its newest draft's one line, if any")
     claim_id: str | None = Field(description="The claim its newest draft became")
     customer_wrote_at: str | None
+
+
+class ClaimedItem(BaseModel):
+    description: str
+    amount: float
+
+
+class ClaimInChat(BaseModel):
+    """A claim made in a chat, as it stands."""
+
+    claim_id: str
+    status: Status
+    decision: DecisionKind | None
+    payout: float | None
+    paid: bool
+    documents: list[str] = Field(description="The names of its documents")
+
+
+class ChatFacts(BaseModel):
+    """What our records hold of a chat: the claim it is building or last built, and
+    each claim made in it."""
+
+    claim_type: Benefit | None
+    incident_date: str | None
+    incident_location: str | None
+    what_happened: str | None = Field(description="In the intake agent's words")
+    items: list[ClaimedItem]
+    documents_received: list[str]
+    documents_missing: list[str] = Field(
+        description="Those the customer was asked for and hasn't sent"
+    )
+    customer_has_no: list[str] = Field(
+        description="Those the customer says they don't have"
+    )
+    messages_flagged: int = Field(
+        description="Messages the check found instructions to an AI in"
+    )
+    claims: list[ClaimInChat]
+
+
+class ReferredBy(StrEnum):
+    """What referred a claim to a handler."""
+
+    CHECKS = "checks_on_the_decision"
+    HIDDEN_INSTRUCTIONS = "check_for_hidden_instructions"
+    CLAIM_AGENT = "claim_agent"
+    NOBODY = "nobody"
+
+
+class CheckFound(BaseModel):
+    """A check that referred a decision, what it found and the rule it keeps."""
+
+    check: str
+    found: str
+    rule: str
+
+
+class SectionToRead(BaseModel):
+    document: Literal["policy_wording", "claims_manual"]
+    number: int
+
+
+class Referral(BaseModel):
+    """Why a claim was referred to a handler, if it was."""
+
+    claim_id: str
+    status: Status
+    referred_by: ReferredBy
+    checks: list[CheckFound]
+    reason: str | None = Field(
+        description="The claim agent's own reason, or what the check for hidden "
+        "instructions found"
+    )
+    sections: list[SectionToRead] = Field(description="What the referral rests on")
 
 
 class WhatsAppClaims(BaseModel):

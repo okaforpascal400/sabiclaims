@@ -105,14 +105,19 @@ class ChangeSettings(BaseModel):
 
 
 class ReplyToCustomer(BaseModel):
-    """Propose a WhatsApp message to the customer in the chat a claim came in on."""
+    """Propose a WhatsApp message to a customer, in a claim's chat or another."""
 
     model_config = ConfigDict(title="reply_to_customer")
 
-    claim_id: str = Field(description=CLAIM_IN_FULL)
+    claim_id: str | None = Field(
+        description="The id of the claim it's about, or null for a chat with no claim"
+    )
+    chat_id: str | None = Field(
+        description="The chat's id, for a chat with no claim yet, or null with a claim"
+    )
     text: Words = Field(
         description="The message as the customer will read it, up to 1,000 characters, "
-        "with no amount of money the claim's record doesn't hold"
+        "with no amount of money, payment or approval our records don't hold"
     )
 
 

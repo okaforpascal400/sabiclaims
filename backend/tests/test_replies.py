@@ -1,6 +1,7 @@
 """A handler's own reply on WhatsApp, proposed by the Copilot and sent once they
-confirm: the four reasons it's refused, that it goes as any other message does, and
-that the intake agent is told of it."""
+confirm: the reasons it's refused, what it may promise, that it goes as any other
+message does with the text the handler left on its card, that a chat with no claim yet
+may be answered, and that the intake agent is told of it."""
 
 from datetime import timedelta
 
@@ -9,18 +10,34 @@ from sqlalchemy import select, update
 
 from backend.chats import confirmed_chat
 from backend.database import chat_messages, chats, engine
-from backend.replies import NOT_DELIVERED, WINDOW_CLOSED, amounts_in, replies_in
-from backend.tests.claim_requests import decide
+from backend.proposals import NO_CLAIM_YET, NOT_EDITABLE, SENT, SENT_EDITED
+from backend.replies import (
+    NOT_DELIVERED,
+    ONE_OF_THEM,
+    WINDOW_CLOSED,
+    amounts_in,
+    replies_in,
+)
+from backend.tests.claim_requests import decide, held, send_back
 from backend.tests.copilot_requests import (
     answer,
+    confirm_edited,
     latest,
+    pass_in,
     propose,
     started,
     waiting_for,
 )
-from backend.tests.intake_requests import TYLER, intake, turn_path
+from backend.tests.intake_requests import (
+    TYLER,
+    complete_draft,
+    intake,
+    new_chat,
+    turn_path,
+)
+from backend.tests.intake_requests import confirmed as confirmed_chat_id
 from backend.tests.sign_in import signed_in
-from backend.tests.whatsapp_claims import CLAIM, whatsapp_claim
+from backend.tests.whatsapp_claims import CLAIM, whatsapp_claim, wrote
 
 TEXT = "Thanks, Tyler. We have your hotel receipt of $189.00."
 
@@ -171,3 +188,185 @@ def test_the_intake_agent_is_told_what_handlers_wrote(client, dashboard, agent_c
     turn_id = agent_calls[-1]["turn_id"]
     turn = intake(client, "GET", turn_path(chat_id, turn_id)).json()
     assert turn["handler_replies"] == [TEXT]
+
+
+# What a reply may promise.
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Good news, Tyler: we'll pay you $291.00 tomorrow.",
+        "Your claim is approved.",
+        "Your payment is on its way.",
+    ],
+)
+def test_a_promise_our_records_dont_bear_out_gets_no_card(client, dashboard, text):
+    chat_id = whatsapp_claim(client)
+    status, detail = refusal_of(dashboard, text=text)
+    assert (status, detail.startswith("The message says")) == (409, True)
+    assert sent_on(chat_id) == []
+
+
+def test_a_promise_that_stopped_being_true_isnt_sent(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    decide(client, CLAIM, "approve", 1500.0)
+    text = "Your claim is approved, and a senior handler is looking at the payment."
+    card = waiting_for(dashboard, "reply_to_customer", claim_id=CLAIM, text=text)
+    send_back(client, CLAIM)
+    turn = latest(answer(dashboard, *card).json())
+    assert turn["confirmation_answer"] == "cancel"
+    assert "isn't approved" in turn["canceled_because"]
+    assert sent_on(chat_id) == []
+
+
+# A message the handler changes on its card.
+
+HERS = "Hi Tyler, thanks for the receipt. We'll write to you here by Friday."
+
+
+def on_a_card(dashboard):
+    return waiting_for(dashboard, "reply_to_customer", claim_id=CLAIM, text=TEXT)
+
+
+def test_the_text_she_left_on_the_card_is_what_is_sent_once(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    card = on_a_card(dashboard)
+    turn = latest(confirm_edited(dashboard, *card, HERS).json())
+    assert turn["confirmation"]["text"] == HERS
+    assert turn["confirmation_result"]["text"] == SENT_EDITED
+    assert confirm_edited(dashboard, *card, HERS).status_code == 409
+    assert sent_on(chat_id) == [HERS]
+
+
+def test_text_left_as_it_was_isnt_said_to_be_changed(client, dashboard):
+    whatsapp_claim(client)
+    turn = latest(confirm_edited(dashboard, *on_a_card(dashboard), TEXT).json())
+    assert turn["confirmation_result"]["text"] == SENT
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("We have your receipt of $500.", "isn't an amount on claim"),
+        ("We'll pay you this week.", "The message says"),
+    ],
+)
+def test_a_change_our_records_dont_bear_out_leaves_the_card_waiting(
+    client, dashboard, text, said
+):
+    chat_id = whatsapp_claim(client)
+    card = on_a_card(dashboard)
+    refused = confirm_edited(dashboard, *card, text)
+    assert refused.status_code == 409
+    assert said in refused.json()["detail"]
+    assert sent_on(chat_id) == []
+    assert (
+        latest(confirm_edited(dashboard, *card, HERS).json())["confirmation"]["text"]
+        == HERS
+    )
+    assert sent_on(chat_id) == [HERS]
+
+
+@pytest.mark.parametrize("text", ["", "   ", "x" * 1001])
+def test_an_empty_or_too_long_change_is_refused(client, dashboard, text):
+    chat_id = whatsapp_claim(client)
+    assert confirm_edited(dashboard, *on_a_card(dashboard), text).status_code == 422
+    assert sent_on(chat_id) == []
+
+
+def test_only_a_message_can_be_changed_on_its_card(client, dashboard):
+    held(client, "CLM-1003", 3750.0)
+    card = waiting_for(dashboard, "sign_off_claim", claim_id="CLM-1003")
+    refused = confirm_edited(dashboard, *card, "Pay them double")
+    assert (refused.status_code, refused.json()["detail"]) == (409, NOT_EDITABLE)
+
+
+def test_the_copilots_pass_cant_change_a_message_or_send_it(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    card = on_a_card(dashboard)
+    refused = confirm_edited(dashboard, *card, HERS, pass_in(card[0]))
+    assert refused.status_code == 403
+    assert sent_on(chat_id) == []
+
+
+def test_a_changed_message_still_lapses_when_the_customer_writes(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    card = on_a_card(dashboard)
+    dashboard.post(
+        "/api/simulator/messages",
+        json={"number": TYLER, "text": "Any news?"},
+        headers=signed_in(),
+    )
+    turn = latest(confirm_edited(dashboard, *card, HERS).json())
+    assert turn["confirmation_answer"] == "cancel"
+    assert turn["confirmation"]["text"] == TEXT
+    assert sent_on(chat_id) == []
+
+
+# A chat with no claim yet.
+
+
+def about_a_chat(dashboard, chat_id, text):
+    turn_id = latest(started(dashboard))["turn_id"]
+    return propose(dashboard, turn_id, "reply_to_customer", chat_id=chat_id, text=text)
+
+
+@pytest.fixture
+def unmade(client):
+    """Tyler's chat with a claim complete and not submitted."""
+    chat_id = confirmed_chat_id()
+    complete_draft(client, chat_id)
+    wrote(chat_id, timedelta(minutes=5))
+    return chat_id
+
+
+def test_a_reply_in_a_chat_with_no_claim_yet(dashboard, unmade):
+    card = waiting_for(dashboard, "reply_to_customer", chat_id=unmade, text=TEXT)
+    turn = latest(answer(dashboard, *card).json())
+    assert turn["confirmation"]["claim_id"] is None
+    assert {"label": "Claim", "value": NO_CLAIM_YET} in turn["confirmation"]["facts"]
+    assert turn["confirmation_result"]["status"] == "done"
+    assert sent_on(unmade) == [TEXT]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("That comes to $300.", "the claim this chat is making"),
+        ("Your claim will be paid.", "has no claim yet"),
+    ],
+)
+def test_with_no_claim_yet_only_the_drafts_amounts_and_no_promise(
+    dashboard, unmade, text, said
+):
+    refused = about_a_chat(dashboard, unmade, text)
+    assert refused.status_code == 409
+    assert said in refused.json()["detail"]
+    assert about_a_chat(dashboard, unmade, "So far, $291.00.").status_code == 200
+
+
+def test_a_chat_whose_claim_is_made_is_about_that_claim(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    assert about_a_chat(dashboard, chat_id, TEXT).json()["claim_id"] == CLAIM
+
+
+def test_a_chat_that_hasnt_said_who_it_is_gets_nothing(dashboard):
+    chat_id = new_chat()
+    wrote(chat_id, timedelta(minutes=5))
+    assert about_a_chat(dashboard, chat_id, "Hello").status_code == 403
+
+
+def test_a_chat_with_nothing_made_may_be_answered_without_amounts(dashboard):
+    chat_id = confirmed_chat_id()
+    wrote(chat_id, timedelta(minutes=5))
+    assert about_a_chat(dashboard, chat_id, "How can we help?").status_code == 200
+    assert about_a_chat(dashboard, chat_id, "It's $5.").status_code == 409
+
+
+def test_a_reply_names_a_claim_or_a_chat_and_not_both(client, dashboard):
+    chat_id = whatsapp_claim(client)
+    turn_id = latest(started(dashboard))["turn_id"]
+    for named in ({}, {"claim_id": CLAIM, "chat_id": chat_id}):
+        refused = propose(dashboard, turn_id, "reply_to_customer", text=TEXT, **named)
+        assert (refused.status_code, refused.json()["detail"]) == (422, ONE_OF_THEM)

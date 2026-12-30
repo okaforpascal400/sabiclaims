@@ -103,6 +103,7 @@ from backend.models import (
 from backend.money import dollars
 from backend.payout import needs_sign_off, work_out_payout
 from backend.records import check_calculation, check_request
+from backend.referral_reasons import router as referral_reasons
 from backend.round_state import round_row, why_no_claim_starts
 from backend.runs import router as runs
 from backend.sent_back import keep, sent_back_of
@@ -150,6 +151,7 @@ app.include_router(webhook)
 app.include_router(simulator)
 app.include_router(demo)
 app.include_router(whatsapp_views)
+app.include_router(referral_reasons)
 app.include_router(intake_evaluations.handlers)
 app.include_router(intake_evaluations.intake_side)
 

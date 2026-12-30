@@ -146,5 +146,21 @@ def count_whatsapp_claims(copilot_pass: str, since: date) -> dict[str, Any]:
     return call_as(copilot_pass, "GET", "/whatsapp/claims/count", params=params)
 
 
+def list_chats(copilot_pass: str) -> list[dict[str, Any]]:
+    return call_as(copilot_pass, "GET", "/whatsapp/chats")
+
+
+def get_chat(copilot_pass: str, chat_id: str) -> dict[str, Any]:
+    return call_as(copilot_pass, "GET", f"/whatsapp/chats/{chat_id}")
+
+
+def get_chat_facts(copilot_pass: str, chat_id: str) -> dict[str, Any]:
+    return call_as(copilot_pass, "GET", f"/whatsapp/chats/{chat_id}/facts")
+
+
+def explain_referral(copilot_pass: str, claim_id: str) -> dict[str, Any]:
+    return call_as(copilot_pass, "GET", f"/claims/{claim_id}/referral")
+
+
 def get_chat_for_claim(copilot_pass: str, claim_id: str) -> dict[str, Any]:
     return call_as(copilot_pass, "GET", f"/claims/{claim_id}/chat")

@@ -42,7 +42,16 @@ def answer(client, conversation_id, turn_id, answer="confirm", headers=None):
     otherwise."""
     return client.post(
         f"{CONVERSATIONS}/{conversation_id}/confirmation",
-        json={"turn_id": turn_id, "answer": answer},
+        json={"turn_id": turn_id, "answer": answer, "text": None},
+        headers=headers or signed_in(),
+    )
+
+
+def confirm_edited(client, conversation_id, turn_id, text, headers=None):
+    """Confirm a reply's card with the text the handler left on it."""
+    return client.post(
+        f"{CONVERSATIONS}/{conversation_id}/confirmation",
+        json={"turn_id": turn_id, "answer": "confirm", "text": text},
         headers=headers or signed_in(),
     )
 
@@ -103,6 +112,8 @@ def finish_turn(client, turn_id, email=DANA, answer="Nothing needs you today."):
 
 
 def propose(client, turn_id, action="sign_off_claim", email=DANA, **inputs):
+    if action == "reply_to_customer":
+        inputs = {"claim_id": None, "chat_id": None, **inputs}
     return record(client, turn_id, "proposal", {"action": action, **inputs}, email)
 
 

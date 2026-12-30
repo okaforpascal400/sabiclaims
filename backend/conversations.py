@@ -415,6 +415,28 @@ def waiting_turn(
     return turn
 
 
+def keep_edit(
+    db: Connection, handler: Handler, turn: RowMapping, text: str
+) -> RowMapping:
+    """Keep the text the handler left on a waiting reply's card, once it's checked,
+    and return the turn with it, or raise a 409. A card that has lapsed keeps its own
+    text, since its Confirm sends nothing."""
+    if proposals.why_lapsed(db, handler, turn):
+        return turn
+    kept = db.execute(
+        update(copilot_turns)
+        .where(
+            copilot_turns.c.turn_id == turn["turn_id"],
+            copilot_turns.c.status == TurnStatus.WAITING_FOR_CONFIRMATION,
+        )
+        .values(confirmation=proposals.edited(db, turn, text).model_dump(mode="json"))
+    )
+    if kept.rowcount == 0:
+        raise HTTPException(409, NOTHING_TO_CONFIRM.format(number=turn["number"]))
+    query = select(copilot_turns).where(copilot_turns.c.turn_id == turn["turn_id"])
+    return db.execute(query).mappings().one()
+
+
 def record_answer(
     db: Connection, handler: Handler, turn: RowMapping, answer: ConfirmationAnswer
 ) -> ConfirmationAnswer:

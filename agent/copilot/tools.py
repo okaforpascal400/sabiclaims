@@ -4,6 +4,7 @@ memory, the context they read, and the kind of card each one makes. No tool here
 changes anything in the app: the actions are in actions.py, for the graph to
 propose."""
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -13,18 +14,29 @@ from typing import Annotated, Any, cast
 from langchain.tools import BaseTool, ToolException, ToolRuntime, tool
 from langgraph.store.base import BaseStore
 
-from agent.context_tools import CONTEXT_TOOLS
+from agent.app_terms import CHECK_DECIDES, INSTRUCTIONS_FOUND
+from agent.context_tools import CONTEXT_TOOLS, Lookup
 from agent.copilot import app_api, memory, waiting
 from agent.copilot.actions import ACTIONS, Words
 from agent.copilot.app_api import CardKind
 from agent.copilot.needs_a_handler import needs_a_handler
 from agent.copilot.own_words import as_the_handler_wrote
 from agent.json_text import as_json
-from agent.routes import Route
+from agent.routes import Route, Target
+
+log = logging.getLogger(__name__)
 
 # What the model reads in place of a chat's message the check flagged, so no
 # instruction hidden in it reaches the model.
 WITHHELD = "Withheld: the check found instructions to an AI in this message"
+# And in place of what the check on a claim gave as its reason, which quotes them.
+REASON_WITHHELD = (
+    "Withheld: the check found instructions to an AI in this claim. What it found is "
+    "on the claim's page."
+)
+# And in place of the summary the intake agent sent, which names each document the
+# check flagged. Our records of the chat hold the rest of it.
+SUMMARY_SENT = "The summary of the claim, as our records of the chat hold it"
 MEMORY_UNREACHABLE = "the memory can't be reached"
 TOO_MANY_NOTES = f"there are {memory.MOST_NOTES} notes already, so forget one first"
 NO_SUCH_NOTE = "there's no note {note_id}"
@@ -62,16 +74,53 @@ def list_claims(runtime: ToolRuntime[CopilotContext]) -> str:
     return as_json(app_api.list_claims(pass_of(runtime)))
 
 
+def without_the_quote(decision: dict[str, Any]) -> dict[str, Any]:
+    """A decision as the model reads it: one the check for hidden instructions made
+    goes without its reason, which can quote the instruction."""
+    if decision["decided_by"] != CHECK_DECIDES:
+        return decision
+    return decision | {"reason": REASON_WITHHELD}
+
+
+def claim_as_read(claim: dict[str, Any]) -> dict[str, Any]:
+    """A claim as the model reads it: the documents the check flagged only counted,
+    since their names and the check's reasons can hold the instruction, and for a
+    claim the check referred, none of the customer's own words or documents."""
+    decision = claim["decision"]
+    read = claim | {
+        "decision": decision and without_the_quote(decision),
+        "sent_back_decisions": [
+            without_the_quote(each) for each in claim["sent_back_decisions"]
+        ],
+        "flagged_documents": len(claim["flagged_documents"]),
+    }
+    if not (decision and decision["decided_by"] == CHECK_DECIDES):
+        return read
+    theirs = ("summary", "story", "items", "documents", "intake_notes")
+    return read | dict.fromkeys(theirs, REASON_WITHHELD)
+
+
 @tool
 def get_claim(claim_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
     """Get a claim in full, with its decision, payout and any decision sent back."""
-    return as_json(app_api.get_claim(pass_of(runtime), claim_id))
+    return as_json(claim_as_read(app_api.get_claim(pass_of(runtime), claim_id)))
+
+
+def found_some(step: dict[str, Any]) -> bool:
+    """Say whether a step is the check's, finding instructions in the claim."""
+    found = step["content"].startswith(INSTRUCTIONS_FOUND)
+    return step["kind"] == "screening" and found
 
 
 @tool
 def list_steps(claim_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
     """List the claim agent's steps on a claim, in order, with what it looked up."""
-    return as_json(app_api.list_steps(pass_of(runtime), claim_id))
+    return as_json(
+        [
+            step | {"content": REASON_WITHHELD} if found_some(step) else step
+            for step in app_api.list_steps(pass_of(runtime), claim_id)
+        ]
+    )
 
 
 def this_monday() -> date:
@@ -89,11 +138,13 @@ def count_whatsapp_claims(runtime: ToolRuntime[CopilotContext]) -> str:
 def as_the_model_reads(message: dict[str, Any]) -> dict[str, Any]:
     """A chat's message as the model reads it, with no file name, which the
     customer chose and no check reads. One the check flagged keeps only that it
-    was flagged, as the check's reason can quote what it found."""
+    was flagged, as the check's reason can quote what it found, and the summary we
+    sent goes without its words, which name the flagged documents."""
     media = message["media"] and message["media"] | {"filename": None}
     screening = message["screening"]
     if not (screening and screening["instructions_found"]):
-        return message | {"media": media}
+        text = SUMMARY_SENT if message["kind"] == "summary" else message["text"]
+        return message | {"text": text, "media": media}
     return message | {
         "text": WITHHELD,
         "transcript": None,
@@ -103,12 +154,71 @@ def as_the_model_reads(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def chat_as_read(copilot_pass: str, chat: dict[str, Any]) -> str:
+    """A chat as the model reads it: its messages, without a flagged one's words, and
+    beside them what our records hold of it."""
+    messages = [as_the_model_reads(message) for message in chat["messages"]]
+    facts = app_api.get_chat_facts(copilot_pass, chat["chat_id"])
+    return as_json(chat | {"messages": messages, "in_our_records": facts})
+
+
+@tool
+def list_chats(
+    name: Annotated[str | None, "Words in the customer's name, or null for every chat"],
+    runtime: ToolRuntime[CopilotContext],
+) -> str:
+    """List the WhatsApp chats, newest first, with their ids, status and any claim."""
+    words = (name or "").lower().split()
+    return as_json(
+        [
+            chat
+            for chat in app_api.list_chats(pass_of(runtime))
+            if all(word in (chat["customer_name"] or "").lower() for word in words)
+        ]
+    )
+
+
+@tool
+def get_chat(chat_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
+    """Get a WhatsApp chat, each message in order, and what our records hold of it."""
+    copilot_pass = pass_of(runtime)
+    return chat_as_read(copilot_pass, app_api.get_chat(copilot_pass, chat_id))
+
+
 @tool
 def get_chat_for_claim(claim_id: str, runtime: ToolRuntime[CopilotContext]) -> str:
-    """Get the WhatsApp chat a claim came in on, each message either way, in order."""
-    chat = app_api.get_chat_for_claim(pass_of(runtime), claim_id)
-    messages = [as_the_model_reads(message) for message in chat["messages"]]
-    return as_json(chat | {"messages": messages})
+    """Get the WhatsApp chat a claim came in on, as get_chat does."""
+    copilot_pass = pass_of(runtime)
+    return chat_as_read(
+        copilot_pass, app_api.get_chat_for_claim(copilot_pass, claim_id)
+    )
+
+
+def section_read(
+    runtime: ToolRuntime[CopilotContext], section: dict[str, Any]
+) -> dict[str, Any] | None:
+    """A section of the wording or the manual, read from the context layer, or none
+    for one a decision cites that isn't there."""
+    try:
+        return runtime.context.route.call(Target.CONTEXT, "read_section", section)
+    except ToolException as missing:
+        log.info("Section %s wasn't read: %s", section, missing)
+        return None
+
+
+@tool(response_format="content_and_artifact")
+def explain_referral(
+    claim_id: str, runtime: ToolRuntime[CopilotContext]
+) -> tuple[str, Lookup]:
+    """Get why a claim was referred: the check, what it found, its rule and sections."""
+    why = app_api.explain_referral(pass_of(runtime), claim_id)
+    read = [section_read(runtime, section) for section in why["sections"]]
+    sections = [section for section in read if section is not None]
+    sources = {
+        source["file"]: source for section in sections for source in section["sources"]
+    }
+    answer = as_json(why | {"sections": sections})
+    return answer, ("lookup", f"Why {claim_id} was referred", list(sources.values()))
 
 
 @tool
@@ -219,8 +329,11 @@ CLAIM_TOOLS: list[BaseTool] = [
     list_claims,
     get_claim,
     list_steps,
+    explain_referral,
     what_needs_a_handler,
     count_whatsapp_claims,
+    list_chats,
+    get_chat,
     get_chat_for_claim,
 ]
 CUSTOMER_TOOLS: list[BaseTool] = [find_customers, get_customer, get_policy]
