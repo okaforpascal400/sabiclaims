@@ -285,10 +285,12 @@ function ConversationPane({
     } else await showOrReread(api.sendMessage(conversationId, text));
   });
   const answer = useAction(
-    async (turnId: string, given: ConfirmationAnswer) => {
+    async (turnId: string, given: ConfirmationAnswer, text?: string) => {
       if (conversationId === undefined) return;
       setAnswered(turnId);
-      await showOrReread(api.answerConfirmation(conversationId, turnId, given));
+      await showOrReread(
+        api.answerConfirmation(conversationId, turnId, given, text),
+      );
     },
   );
 
@@ -310,8 +312,8 @@ function ConversationPane({
           <CopilotTurn
             key={turn.turn_id}
             turn={turn}
-            onAnswer={(turnId, given) => {
-              void answer.run(turnId, given);
+            onAnswer={(turnId, given, text) => {
+              void answer.run(turnId, given, text);
             }}
             answering={answer.sending}
             answerError={turn.turn_id === answered ? answer.error : undefined}

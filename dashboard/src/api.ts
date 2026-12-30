@@ -547,10 +547,13 @@ export const api = {
     conversationId: string,
     turnId: string,
     answer: ConfirmationAnswer,
+    // A message to a customer as the handler left it on its card.
+    text: string | null = null,
   ) =>
     askTheCopilot(`${conversationPath(conversationId)}/confirmation`, {
       turn_id: turnId,
       answer,
+      text,
     }),
   getWhatsAppMode: () => request<WhatsAppMode>(`${WHATSAPP}/mode`),
   listChats: () => request<ChatLine[]>(`${WHATSAPP}/chats`),

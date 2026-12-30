@@ -6,8 +6,14 @@ import {
   LoaderCircle,
   ShieldCheck,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { type Outcome, PROPOSALS, outcomeOf } from "../copilot";
+import { type ReactNode, useState } from "react";
+import {
+  type Outcome,
+  PROPOSALS,
+  REPLY_BOX,
+  REPLY_LENGTH,
+  outcomeOf,
+} from "../copilot";
 import type {
   Confirmation,
   ConfirmationAnswer,
@@ -26,7 +32,9 @@ const ICONS: Record<Outcome["tone"], ReactNode> = {
 
 // The card an action the Copilot proposed waits on: what it will do and the
 // facts, all from our records, with Confirm and Cancel, which answer this
-// turn's card and no other. Once answered, it shows how the action went.
+// turn's card and no other. A message to a customer can be changed on the card,
+// and Confirm sends it as it stands there. Once answered, the card shows how the
+// action went.
 export function ConfirmationCard({
   turn,
   confirmation,
@@ -36,13 +44,16 @@ export function ConfirmationCard({
 }: Readonly<{
   turn: CopilotTurn;
   confirmation: Confirmation;
-  onAnswer: (turnId: string, answer: ConfirmationAnswer) => void;
+  onAnswer: (turnId: string, answer: ConfirmationAnswer, text?: string) => void;
   answering: boolean;
   error?: string;
 }>) {
   const waiting = turn.status === "waiting_for_confirmation";
   const outcome = waiting ? undefined : outcomeOf(turn);
   const { ask, name } = PROPOSALS[confirmation.action];
+  const [message, setMessage] = useState(confirmation.text ?? "");
+  const editing = waiting && confirmation.action === "reply_to_customer";
+  const changed = editing && message !== confirmation.text;
   return (
     <section
       className={`confirmation${waiting ? " waiting" : ""}`}
@@ -53,19 +64,23 @@ export function ConfirmationCard({
         {waiting ? ask : name}
       </p>
       <Facts confirmation={confirmation} />
-      {confirmation.text && (
-        <blockquote className="confirmation-text">
-          {confirmation.text}
-        </blockquote>
+      {editing ? (
+        <MessageBox
+          message={message}
+          onChange={setMessage}
+          disabled={answering}
+        />
+      ) : (
+        <ProposedText text={confirmation.text} />
       )}
       {waiting && (
         <div className="confirmation-buttons">
           <button
             type="button"
             className="button"
-            disabled={answering}
+            disabled={answering || (editing && !message.trim())}
             onClick={() => {
-              onAnswer(turn.turn_id, "confirm");
+              onAnswer(turn.turn_id, "confirm", changed ? message : undefined);
             }}
           >
             Confirm
@@ -94,6 +109,36 @@ export function ConfirmationCard({
       )}
     </section>
   );
+}
+
+// The message to a customer, for the handler to change before it goes.
+function MessageBox({
+  message,
+  onChange,
+  disabled,
+}: Readonly<{
+  message: string;
+  onChange: (message: string) => void;
+  disabled: boolean;
+}>) {
+  return (
+    <textarea
+      className="confirmation-message"
+      aria-label={REPLY_BOX}
+      rows={5}
+      maxLength={REPLY_LENGTH}
+      value={message}
+      disabled={disabled}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+// The words an action carries, such as a note, or a message that went.
+function ProposedText({ text }: Readonly<{ text: string | null }>) {
+  return text && <blockquote className="confirmation-text">{text}</blockquote>;
 }
 
 // The claim the action is about, if any, and the facts the app gave, an amount

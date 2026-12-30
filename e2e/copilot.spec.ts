@@ -1,5 +1,13 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
-import { decide, nextStarted, startClaim, started, stopTheWork } from "./api";
+import {
+  decide,
+  nextStarted,
+  sendSimulatedText,
+  startClaim,
+  started,
+  stopTheWork,
+} from "./api";
+import { HANDLERS, signedInAs } from "./handlers";
 
 // The Copilot's sidebar on every signed-in page, driving a stand-in for the
 // Copilot, which plays scripted turns through the backend with the pass it was
@@ -188,6 +196,45 @@ test("Cancel leaves the claim held, and the answer says nothing was signed off",
   await expect(
     page.locator(".page-header").getByText("Waiting for sign-off"),
   ).toBeVisible();
+});
+
+test("a message to a customer goes as Dana leaves it on the card, once, and a promise doesn't go", async ({
+  page,
+  request,
+}) => {
+  const aiko = "+1 206 555 0121";
+  await sendSimulatedText(request, aiko, "hello");
+  await sendSimulatedText(request, aiko, "07/25/1991");
+  const written = async () => {
+    const response = await request.get(
+      `/api/simulator/chats/${encodeURIComponent(aiko)}`,
+      { headers: await signedInAs(request, HANDLERS.dana) },
+    );
+    const chat = (await response.json()) as {
+      messages: { kind: string; text: string }[];
+    };
+    return chat.messages
+      .filter(({ kind }) => kind === "handler_reply")
+      .map(({ text }) => text);
+  };
+  await page.goto("/");
+  await ask(page, "Ask Aiko Tanaka for the receipt");
+  const card = page.getByRole("region", { name: "Confirm: WhatsApp message" });
+  await expect(card.getByText("None made in this chat yet")).toBeVisible();
+  const box = card.getByRole("textbox", { name: "Message to the customer" });
+  await expect(box).toHaveValue("Hi Aiko Tanaka, please send us the receipt.");
+  await box.fill("Send it and we'll pay you tomorrow.");
+  await card.getByRole("button", { name: "Confirm" }).click();
+  await expect(card.getByText(/The message says "we'll pay/)).toBeVisible();
+  expect(await written()).toEqual([]);
+  await box.fill("Hi Aiko, could you send a photo of the receipt?");
+  await card.getByRole("button", { name: "Confirm" }).click();
+  await expect(card.getByRole("status")).toHaveText(
+    "Sent to the customer on WhatsApp, as you changed it",
+  );
+  expect(await written()).toEqual([
+    "Hi Aiko, could you send a photo of the receipt?",
+  ]);
 });
 
 test("the earlier conversations hold each by its first question, and open it", async ({

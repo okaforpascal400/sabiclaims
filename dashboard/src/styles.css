@@ -2049,6 +2049,23 @@ fieldset.panel legend + * {
   overflow-wrap: anywhere;
 }
 
+/* A message to a customer, which the handler can change before it goes. */
+.confirmation-message {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+  field-sizing: content;
+}
+
 /* On an answered card, which has the inset's fill, the text takes the
    panel's. */
 .confirmation:not(.waiting) .confirmation-text {

@@ -45,7 +45,7 @@ export function CopilotTurn({
   answerError,
 }: Readonly<{
   turn: Turn;
-  onAnswer: (turnId: string, answer: ConfirmationAnswer) => void;
+  onAnswer: (turnId: string, answer: ConfirmationAnswer, text?: string) => void;
   answering: boolean;
   answerError?: string;
 }>) {

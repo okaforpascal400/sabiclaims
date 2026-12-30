@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { CARD_KINDS, MAY_HAVE_HAPPENED, PROPOSALS } from "./copilot";
+import { CARD_KINDS, MAY_HAVE_HAPPENED, PROPOSALS, REPLY_BOX } from "./copilot";
 import type { CardKind, Confirmation, ProposedAction } from "./conversation";
 import {
   CONVERSATION_PATH,
@@ -183,7 +183,7 @@ it("shows the confirmation card from the app's records and answers its own turn"
   fireEvent.click(card.getByRole("button", { name: "Confirm" }));
   await waitFor(() => {
     expect(sent(fetchMock, `POST ${CONVERSATION_PATH}/confirmation`)).toEqual([
-      { turn_id: "turn-1", answer: "confirm" },
+      { turn_id: "turn-1", answer: "confirm", text: null },
     ]);
   });
   fireEvent.click(card.getByRole("button", { name: "Cancel" }));
@@ -193,6 +193,7 @@ it("shows the confirmation card from the app's records and answers its own turn"
     ).toContainEqual({
       turn_id: "turn-1",
       answer: "cancel",
+      text: null,
     });
   });
 });
@@ -281,7 +282,7 @@ it.each(Object.keys(PROPOSALS) as ProposedAction[])(
       action,
       claim_id: null,
       facts: [{ label: "Claims", value: "26" }],
-      text: null,
+      text: "Look again at the wage line.",
     };
     const fetchMock = showConversation(waiting({ confirmation: proposed }));
     const { ask, name } = PROPOSALS[action];
@@ -332,4 +333,71 @@ it("shows a refused answer on the card that was answered, and no other, and read
   await waitFor(() => {
     expect(sent(fetchMock, `GET ${CONVERSATION_PATH}`)).toHaveLength(2);
   });
+});
+
+const REPLY: Confirmation = {
+  action: "reply_to_customer",
+  claim_id: "CLM-1902",
+  facts: [{ label: "To", value: "Tyler Brooks" }],
+  text: "Thanks, Tyler. We have your receipt.",
+};
+
+const replyCard = async () =>
+  within(
+    await screen.findByRole("region", { name: "Confirm: WhatsApp message" }),
+  );
+
+it("sends a message to a customer as the handler left it on the card", async () => {
+  const fetchMock = showConversation(waiting({ confirmation: REPLY }));
+  const card = await replyCard();
+  const box = card.getByRole<HTMLTextAreaElement>("textbox", {
+    name: REPLY_BOX,
+  });
+  expect(box.value).toBe(REPLY.text);
+  const confirm = card.getByRole<HTMLButtonElement>("button", {
+    name: "Confirm",
+  });
+  fireEvent.change(box, { target: { value: "  " } });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(box, { target: { value: "Hi Tyler, all received." } });
+  fireEvent.click(confirm);
+  await waitFor(() => {
+    expect(sent(fetchMock, `POST ${CONVERSATION_PATH}/confirmation`)).toEqual([
+      { turn_id: "turn-1", answer: "confirm", text: "Hi Tyler, all received." },
+    ]);
+  });
+});
+
+it("keeps the handler's words on the card when the app refuses them", async () => {
+  openedBefore();
+  const why = 'The message says "we\'ll pay"';
+  stubApi({
+    [`GET ${CONVERSATION_PATH}`]: conversation(
+      waiting({ confirmation: REPLY }),
+    ),
+    [`POST ${CONVERSATION_PATH}/confirmation`]: new Refusal(409, why),
+  });
+  renderAt("/settings");
+  const card = await replyCard();
+  const box = card.getByRole<HTMLTextAreaElement>("textbox", {
+    name: REPLY_BOX,
+  });
+  fireEvent.change(box, { target: { value: "We'll pay you." } });
+  fireEvent.click(card.getByRole("button", { name: "Confirm" }));
+  expect(await card.findByText(why)).toBeDefined();
+  expect(box.value).toBe("We'll pay you.");
+});
+
+it("shows the message that was sent, and no box, once it's answered", async () => {
+  showConversation(
+    waiting({
+      status: "done",
+      confirmation: REPLY,
+      confirmation_answer: "confirm",
+      ...result("done", "Sent to the customer on WhatsApp"),
+    }),
+  );
+  const card = await replyCard();
+  expect(card.queryByRole("textbox")).toBeNull();
+  expect(card.getByText(REPLY.text ?? "")).toBeDefined();
 });

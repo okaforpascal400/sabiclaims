@@ -145,8 +145,35 @@ async function propose(payload: Payload, action: { action: string }) {
   );
 }
 
-// A message: a sign-off or a dispatch asked for pauses for the handler's
-// confirmation; any other gets a lookup, a refusal and a formatted answer.
+// Finds a customer's chat by their name and proposes a message to them in it.
+async function proposeAMessage(payload: Payload, name: string) {
+  let chatId: unknown;
+  await card(
+    payload,
+    { tool: "list_chats", kind: "claims", input: name },
+    async () => {
+      const listed = await asTheCopilot(
+        payload.copilot_pass,
+        "GET",
+        "/whatsapp/chats",
+      );
+      const chats = Object.values(listed.answer) as Record<string, unknown>[];
+      chatId = chats.find((chat) => chat.customer_name === name)?.chat_id;
+      return listed;
+    },
+  );
+  const action = {
+    action: "reply_to_customer",
+    claim_id: null,
+    chat_id: chatId,
+    text: `Hi ${name}, please send us the receipt.`,
+  };
+  await propose(payload, action);
+}
+
+// A message: a sign-off, a dispatch or a message to a customer asked for pauses
+// for the handler's confirmation; any other gets a lookup, a refusal and a
+// formatted answer.
 async function takeTurn(payload: Payload) {
   const { message } = await theTurn(payload);
   const signOff = /sign off (CLM-\d{4})/i.exec(message);
@@ -164,6 +191,11 @@ async function takeTurn(payload: Payload) {
   if (/work the queue/i.test(message)) {
     const action = { action: "start_dispatch", agents: 3 };
     await propose(payload, action);
+    return;
+  }
+  const customer = /ask (.+) for the receipt/i.exec(message);
+  if (customer) {
+    await proposeAMessage(payload, customer[1]);
     return;
   }
   await card(

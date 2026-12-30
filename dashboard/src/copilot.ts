@@ -135,6 +135,10 @@ export const PROPOSALS: Record<ProposedAction, { ask: string; name: string }> =
     },
   };
 
+// The longest message to a customer the app takes, and its box on the card.
+export const REPLY_LENGTH = 1000;
+export const REPLY_BOX = "Message to the customer";
+
 export const CARRYING_OUT = "Working on it";
 export const CANCELED = "Canceled";
 export const NOT_DONE = "Not done";
