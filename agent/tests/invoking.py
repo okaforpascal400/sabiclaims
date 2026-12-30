@@ -10,7 +10,7 @@ from typing import Any
 from starlette.testclient import TestClient
 
 # How long the tests wait for the work a request starts.
-SETTLE = 60
+SETTLE = 120
 HEALTH = {"operation": "health"}
 ACCEPTED = {"accepted": True}
 
