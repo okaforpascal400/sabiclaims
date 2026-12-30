@@ -31,18 +31,18 @@ test("the dispatch panel follows a dispatch as it works", async ({
   await expect(panel).toBeVisible();
 
   const { run_id } = await startDispatch(request, 2);
-  await recordRunClaims(request, run_id, ["CLM-1013", "CLM-1014"]);
+  await recordRunClaims(request, run_id, ["CLM-1023", "CLM-1014"]);
   const rows = panel.getByRole("row");
   await expect(panel.getByText("Running", { exact: true })).toBeVisible();
   await expect(panel.getByText(/with 2 claim agents at once/)).toBeVisible();
   await expect(rows).toHaveText([
     /^Claim/,
-    /^CLM-1013.*Waiting/,
+    /^CLM-1023.*Waiting/,
     /^CLM-1014.*Waiting/,
   ]);
 
   for (const [claimId, thread] of [
-    ["CLM-1013", "e2e-5"],
+    ["CLM-1023", "e2e-5"],
     ["CLM-1014", "e2e-6"],
   ]) {
     await startClaim(request, claimId, thread);
@@ -50,28 +50,28 @@ test("the dispatch panel follows a dispatch as it works", async ({
   }
   await expect(rows).toHaveText([
     /^Claim/,
-    /^CLM-1013.*In progress/,
+    /^CLM-1023.*In progress/,
     /^CLM-1014.*In progress/,
   ]);
 
-  await decide(request, "CLM-1013", {
+  await decide(request, "CLM-1023", {
     decision: "approve",
     payout: 300,
     section: "Section 3, Trip Delay",
     reason: "The delay was covered.",
   });
-  await payClaim(request, "CLM-1013", 300);
+  await payClaim(request, "CLM-1023", 300);
   await decide(request, "CLM-1014", {
     decision: "refer",
     payout: 0,
     section: "Manual, section 2",
     reason: "The airline's report is missing.",
   });
-  for (const claimId of ["CLM-1013", "CLM-1014"])
+  for (const claimId of ["CLM-1023", "CLM-1014"])
     await recordWorkTime(request, claimId, run_id, 41);
   await expect(rows).toHaveText([
     /^Claim/,
-    /^CLM-1013.*Decided.*Approved.*\$300\.00.*41 s.*\$0\.0050/,
+    /^CLM-1023.*Decided.*Approved.*\$300\.00.*41 s.*\$0\.0050/,
     /^CLM-1014.*Decided.*Referred.*41 s.*\$0\.0050/,
   ]);
 
@@ -84,8 +84,8 @@ test("the dispatch panel follows a dispatch as it works", async ({
     panel.getByText(/Model cost \$0\.0100, took \d+ s\./),
   ).toBeVisible();
 
-  await rows.nth(1).getByRole("link", { name: "CLM-1013" }).click();
-  await expect(page).toHaveURL("/claims/CLM-1013");
+  await rows.nth(1).getByRole("link", { name: "CLM-1023" }).click();
+  await expect(page).toHaveURL("/claims/CLM-1023");
 });
 
 test("a claim that fails twice is left for a handler", async ({

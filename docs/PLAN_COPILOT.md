@@ -119,7 +119,7 @@ Today the laptop's `.env` names the live site's Supabase project, so `npm run se
 **Success criteria**
 - [x] `.env` holds no value of the live project's but the OpenRouter keys, which aren't Supabase's.
 - [x] With the live project's name in `DATABASE_URL` and a made-up password, `npm run seed` is refused before it connects.
-- [ ] `npm run seed` fills the new project, and Dana, Marcus, Priya and Pascal sign in on the laptop. Not yet: `.env` has the handlers' password where the database's belongs, so the seed can't connect. All four sign in through the new project, on a local SQLite database.
+- [ ] `npm run seed` fills the new project, and Dana, Marcus, Priya and Pascal sign in on the laptop. Not yet: Supabase refuses the database password in `.env`, so the seed can't connect. All four sign in through the new project, on a local SQLite database.
 - [ ] The live site's claims, read through its own API, are the same before and after that seed.
 - [x] The live site still works: `/api/health/database` answers ok and the demo opens.
 - [ ] Nothing in this phase writes to the live database.
