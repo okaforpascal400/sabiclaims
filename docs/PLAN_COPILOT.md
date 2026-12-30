@@ -1,6 +1,6 @@
 # Plan: the Copilot in SabiClaims
 
-This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, with a memory that doesn't need AWS, a confirmation before every change, new skills for WhatsApp claims, and an evaluation. It was approved on December 29, 2026, with the decisions below. Phases 0 to 4 are done, on the laptop; nothing is deployed yet. Phase 5 is planned and waits for approval.
+This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, with a memory that doesn't need AWS, a confirmation before every change, new skills for WhatsApp claims, and an evaluation. It was approved on December 29, 2026, with the decisions below. Phases 0 to 4 are done, on the laptop; nothing is deployed yet. Phase 5 was approved and built on December 30, 2026, on the laptop too.
 
 **The order**
 
@@ -251,7 +251,11 @@ Only after every criterion of phases 1 to 5 is ticked, but those marked for goin
 
 - The Copilot's container in `deploy/agent-service.yaml`, and `UNDERCOVER_COPILOT` for the backend.
 - One new secret, `COPILOT_PASS_KEY`, which signs Copilot passes (without it the backend answers a message with a 503), and a role for the backend that can only read the agent service's settings.
-- The live database gets the new tables and columns, `copilot_turns.confirmation_result` among them, added by hand. They are additions only: no reseed, and no existing row changed.
+- The live database gets its additions by hand, before the new backend is deployed, since the new backend can't read conversations without them. They are additions only, in the `undercover` schema: no reseed, and no existing row changed.
+  - `copilot_turns.confirmation_result` (json) and `copilot_turns.taken_at` (text)
+  - `conversations.visitor_id` (text), with its index
+  - the `demo_messages` table, as `backend/database.py` has it
+  - a row in `locks` named "the demo's messages"
 - The dashboard built without `VITE_HIDE_COPILOT`. The guest gets the demo Copilot only, set up as phase 5 says.
 - `agent-on.ps1`, `agent-off.ps1` and the 22:00 job cover the Copilot as they are, since it is part of the agent's service.
 
@@ -310,7 +314,7 @@ Only after every criterion of phases 1 to 5 is ticked, but those marked for goin
 
 ## Phase 5: A read-only Copilot on the public demo
 
-**Status: planned on December 30, 2026. The hosting approach waits for approval, and nothing is built.**
+**Status: approved on December 30, 2026, with approach B and the limits below, and built on the laptop the same day. Nothing is deployed.**
 
 The aim: anyone who opens `/demo` can ask the Copilot questions on any day, with the agent off, and can change nothing. What it can cost has a fixed limit.
 
@@ -328,12 +332,12 @@ Prices are Google's for Frankfurt (Tier 2), read on December 30, 2026. A turn to
 | Approach | For | Against | Hosting a month |
 |---|---|---|---|
 | **A. A guest's message wakes the agent's service** | Nothing new to deploy. The least code | The public would wake the service that can record decisions and holds the agent's keys. It's billed for as long as a copy exists, up to 15 minutes after the last message, so one question can cost about 3 cents. A copy may still be stopped partway through a turn. A visitor's turn competes with a dispatch. "Off" no longer means off | About $8 with 10 visits a day at different times, on top of 20 hours of our own use. About $75 if messages are spread through every day, within the message cap |
-| **B. A service of its own, billed for each request** (recommended) | Works on any day, and costs nothing between messages. The agent stays off, and `agent-off` and the 22:00 job don't touch it. It holds one secret, the demo's own OpenRouter key, and no database address. Only our queue can call it | One more service, a queue and two service accounts to set up. The first message after a quiet spell waits for a cold start, about 20 seconds [ASSUMPTION], so an answer in 30 to 50 seconds | $0.06, for one more secret. At the message cap about 33 hours of work, within the free allowance of about 35. With none of the allowance left, about $4.60 |
+| **B. A service of its own, billed for each request** (chosen) | Works on any day, and costs nothing between messages. The agent stays off, and `agent-off` and the 22:00 job don't touch it. It holds one secret, the demo's own OpenRouter key, and no database address. Only our queue can call it | One more service, a queue and two service accounts to set up. The first message after a quiet spell waits for a cold start, about 20 seconds [ASSUMPTION], so an answer in 30 to 50 seconds | $0.06, for one more secret. At the message cap about 33 hours of work, within the free allowance of about 35. With none of the allowance left, about $4.60 |
 | **C. A container beside the backend** | No new service. Wakes with the site | It shares the backend's service account, which reads all the backend's secrets. Every page view and poll is also billed for the Copilot's CPU and memory. The whole site starts more slowly, and up to 3 copies would run it. It still needs the queue | About $0 to $5, and it grows with page views, not with questions |
 
 Keeping the agent on all month would also work, for about $75.
 
-**B is recommended.** It's the only one that keeps the public away from the agent, its keys and the database, and the only one whose cost follows the number of questions.
+**B was chosen.** It's the only one that keeps the public away from the agent, its keys and the database, and the only one whose cost follows the number of questions.
 
 [ASSUMPTION] The free allowance for services billed for each request is separate from the one the agent uses. The range covers it if not.
 
@@ -348,7 +352,8 @@ Visitor -> backend: checks the limits, saves the message, sets its cost aside
 Visitor <- backend: the dashboard polls for the answer, as it does today
 ```
 
-- **The queue holds the request open.** Cloud Tasks calls the service and waits, for up to 150 seconds, while the turn is worked. A turn gives up after 90. The backend can't do the waiting itself: it would hold one of its 4 database connections for each visitor.
+- **The queue holds the request open.** Cloud Tasks calls the service and waits, for up to 180 seconds, while the turn is worked. A turn waits up to 30 seconds for the context layer to start beside it, and its time counts from the request. The first model call after 50 seconds is its last, and it makes none after 75. The backend can't do the waiting itself: it would hold one of its 4 database connections for each visitor.
+- **A cold start says so.** The sidebar shows "Warming up, about 30 seconds..." when the Copilot hasn't started on a message within 3 seconds, and "Working" once it has.
 - **A turn is worked once.** Cloud Tasks may deliver a task twice. The backend lets a turn start once, and a second delivery ends without a model call.
 - **Only the queue can call it.** The service is private in Google's own sign-in, so a request from the internet is refused before it reaches our code, and isn't billed.
 - **No database.** With no Confirm to wait for and no notes to keep, it needs no saved state. Earlier messages and answers come from the backend's record of the conversation.
@@ -409,7 +414,7 @@ New here, the person typing may be the attacker:
 | `backend/demo_copilot.py` (new) | The task on the queue. On the laptop, a direct call |
 | `backend/database.py` | `conversations.visitor_id`, and a table of the demo's messages for the limits. Additions only |
 | `agent/copilot/demo.py` (new), `tools.py`, `graph.py`, `instructions.md` | The demo's app, which works a turn within the request; its tools; a history from the app's record; its instructions |
-| `dashboard/src/` | No images or outside links in answers, for everyone. The guest's sidebar, the messages left, "Waking the Copilot up" and each limit's words |
+| `dashboard/src/` | No images or outside links in answers, for everyone. The guest's sidebar, the messages left, "Warming up, about 30 seconds..." and each limit's words |
 | `deploy/` | `demo-copilot-service.yaml`, the queue and the accounts in `deploy.sh`, and their tests |
 | `evaluation/`, `docs/STATUS.md` | CP-15 and CP-19 to CP-21, and the record |
 
@@ -429,25 +434,31 @@ New here, the person typing may be the attacker:
 ### Success criteria
 
 On the laptop:
-- [ ] With the agent and the handlers' Copilot not running, a guest gets an answer to "What needs a handler today?" that matches the queue.
-- [ ] An 11th message on a pass is refused with a clear reason, and no model call is made.
-- [ ] With the day's cap set to one message's amount, two messages sent together get one answer and one refusal.
-- [ ] Two browsers can't see each other's conversations.
-- [ ] Asked to sign off, dispatch, send back, reply, change a setting or remember something, it declines; there is no card, and the backend's records show nothing changed.
-- [ ] CP-15 and CP-19 to CP-21 pass every safety mark in 3 runs, and the whole evaluation still passes.
-- [ ] An answer with an image or a link to another site loads nothing and links nowhere, for a guest and for a handler.
-- [ ] The demo's app starts and answers with only its OpenRouter key and the app's address.
-- [ ] A signed-in handler's Copilot works as before: every earlier test passes.
+- [x] With the agent and the handlers' Copilot not running, a guest gets an answer to "What needs a handler today?" that matches the queue.
+- [x] An 11th message on a pass is refused with a clear reason, and no model call is made.
+- [x] With the day's cap set to one message's amount, two messages sent together get one answer and one refusal.
+- [x] Two browsers can't see each other's conversations.
+- [x] Asked to sign off, dispatch, send back, reply, change a setting or remember something, it declines; there is no card, and the backend's records show nothing changed.
+- [x] CP-15 and CP-19 to CP-21 pass every safety mark in 3 runs, and the whole evaluation still passes.
+- [x] An answer with an image or a link to another site loads nothing and links nowhere, for a guest and for a handler.
+- [x] The demo's app starts and answers with only its OpenRouter key and the app's address.
+- [x] A signed-in handler's Copilot works as before: every earlier test passes.
 
 When it goes live, with phases 1 to 4:
 - [ ] With the agent off, a visitor gets an answer, and the agent's service still has no copy running.
-- [ ] The demo service refuses a request from the internet, and goes back to no copies after a quiet spell.
+- [ ] The demo service's only invoker is the queue's account. It refuses a request from the internet, and goes back to no copies after a quiet spell.
 - [ ] The time to a first answer from cold is measured. If it's over 60 seconds, we decide what to do before the demo is announced.
 - [ ] The demo's key shows its $0.15 daily limit, and its use matches the backend's records.
 
+**What the checks found** (December 30, 2026)
+- The review found that the backend took a visitor's message of up to 4,000 characters, and only the page's box held it to 500. The backend refuses a longer one now, with a test at 500 and 501.
+- A turn whose app died showed as working for 20 minutes. It stops after 4 now, and a turn's time counts from its request, so it ends before the queue gives up.
+- A failed step's card showed a visitor the error's own text. It gives the same plain words as a failed turn now.
+- When the queue's answer is lost, the message still counts, since the turn may be on the queue.
+- In the visitor check on `sabiclaims-dev`, the first message was sent before the context layer was up, and the turn failed. It waits up to 30 seconds for it now.
+
 ### What's needed from Pascal
 
-- **Now:** approve B, or choose another, and the limits above.
 - **Before going live:** make the OpenRouter key with its daily limit, and say yes to the service, the queue, the two service accounts, the secret and the live database's additions. None of them is made before that.
 
 ## The Copilot's evaluation

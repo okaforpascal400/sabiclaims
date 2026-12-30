@@ -114,7 +114,7 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 
 ## Cost
 
-The agent is the main cost, and only while it's on. On, its one instance has 1 vCPU and 1.25 GiB, billed every second at Cloud Run's instance-based rates: $0.000018 a vCPU-second and $0.000002 a GiB-second in Tier 1, about 40% more in Tier 2, where Frankfurt is. That is about $0.07 to $0.10 an hour, or $55 to $75 a month left on. The free tier, 240,000 vCPU-seconds and 450,000 GiB-seconds a month, covers its first 66 hours or so each month. Off, it costs nothing; the backend scales to zero between requests too, and the five secrets, the images in Artifact Registry and Cloud Build's uploads cost well under a dollar a month.
+The agent is the main cost, and only while it's on. On, its one instance has 1 vCPU and 1.25 GiB, billed every second at Cloud Run's instance-based rates: $0.000018 a vCPU-second and $0.000002 a GiB-second in Tier 1, about 40% more in Tier 2, where Frankfurt is. That is about $0.07 to $0.10 an hour, or $55 to $75 a month left on. The free tier, 240,000 vCPU-seconds and 450,000 GiB-seconds a month, is counted at Tier 1 prices, so in Frankfurt it covers the first 47 hours or so each month, not the 66 it would in a Tier 1 region. Off, it costs nothing; the backend scales to zero between requests too, and the five secrets, the images in Artifact Registry and Cloud Build's uploads cost well under a dollar a month.
 
 ### Turning the agent on and off
 
