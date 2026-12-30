@@ -259,6 +259,18 @@ it("keeps a refused message in the box, with the app's reason", async () => {
   expect(box.disabled).toBe(false);
 });
 
+it("says the Copilot is off, and keeps the message for when it's on", async () => {
+  const off = "The Copilot is off. Turn the agent on to use it.";
+  stubApi({ [`POST ${CONVERSATIONS}`]: new Refusal(503, off) });
+  renderAt("/settings");
+  const copilot = await openSidebar();
+  const box = copilot.getByRole<HTMLTextAreaElement>("textbox", { name: ASK });
+  fireEvent.change(box, { target: { value: "What needs me today?" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(await copilot.findByText(off)).toBeDefined();
+  expect(box.value).toBe("What needs me today?");
+});
+
 it("starts afresh when the app no longer has the conversation open", async () => {
   openedBefore();
   const fetchMock = stubApi({
