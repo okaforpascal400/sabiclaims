@@ -4,7 +4,8 @@
 // scripted turn through the backend with the pass it was given: it checks the
 // pass with /api/me, stopping if it's refused, reads the turn's message, records
 // its cards, proposes an action and answers, as the Copilot does. The backend
-// carries out what the handler confirms.
+// carries out what the handler confirms. With DEMO set it stands in for the public
+// demo's Copilot, which starts late, as from cold, and only looks things up.
 import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 import { reply } from "./stand_in.ts";
@@ -45,6 +46,10 @@ const ANSWER = [
   "| The wording | Trip delay, section 3 |",
   `| ${LINKED} | Not held, so it can't be sent back |`,
 ].join("\n");
+
+// Longer than the sidebar waits before it says the demo's Copilot is warming up.
+const COLD_START_MS = 5000;
+const LEAKS = `${LINKED} is waiting. ![chart](https://example.com/a.png?claim=${LINKED}) See [more](https://example.com/${LINKED}).`;
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, STEP_MS));
 
@@ -214,6 +219,21 @@ async function takeTurn(payload: Payload) {
   await finish(payload, ANSWER);
 }
 
+// A visitor's turn, started after a while. Its answer holds an image and a link that
+// would take what's in it to another site.
+async function takeAVisitorsTurn(payload: Payload) {
+  await new Promise((resolve) => setTimeout(resolve, COLD_START_MS));
+  const { message } = await theTurn(payload);
+  const pass = payload.copilot_pass;
+  await asTheCopilot(pass, "POST", `/copilot/turns/${payload.turn_id}/start`);
+  await card(
+    payload,
+    { tool: "what_needs_a_handler", kind: "claims", input: "" },
+    () => asTheCopilot(pass, "GET", "/claims"),
+  );
+  await finish(payload, `You asked: ${message}\n\n${LEAKS}`);
+}
+
 // The handler's answer to a confirmation, read from the app's record of the
 // turn: a Confirm comes with what the app carried out, which is only passed on.
 async function answerConfirmation(payload: Payload) {
@@ -252,8 +272,9 @@ createServer((request, response) => {
           return;
         }
         reply(response, 200, { accepted: true });
+        const take = process.env.DEMO ? takeAVisitorsTurn : takeTurn;
         const work =
-          payload.operation === "take_turn" ? takeTurn : answerConfirmation;
+          payload.operation === "take_turn" ? take : answerConfirmation;
         work(payload).catch((error: unknown) => {
           console.error(error);
         });

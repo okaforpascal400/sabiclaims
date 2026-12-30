@@ -1,4 +1,3 @@
-import { freshAccessToken } from "./auth";
 import type {
   Chat,
   ChatLine,
@@ -10,11 +9,7 @@ import type {
 import { post, request, requestFile, send } from "./connection";
 import type { DemoPass } from "./demoPass";
 import type { Handler } from "./handler";
-import type {
-  ConfirmationAnswer,
-  Conversation,
-  ConversationSummary,
-} from "./conversation";
+import { copilotApi } from "./copilotApi";
 import type { SettingsPage, SettingsValues } from "./settings";
 import type { Source } from "./sources";
 
@@ -453,10 +448,6 @@ export interface Improvement {
   recipes: RecipeSummary[];
 }
 
-// What the Copilot is asked to work on, with a sign-in that won't run out first.
-const askTheCopilot = (path: string, body: object) =>
-  send<Conversation>("POST", path, body, freshAccessToken);
-
 const CLAIMS = "/api/claims";
 const claimPath = (claimId: string) =>
   `${CLAIMS}/${encodeURIComponent(claimId)}`;
@@ -475,9 +466,6 @@ const chatPath = (chatId: string) =>
   `${WHATSAPP}/chats/${encodeURIComponent(chatId)}`;
 const SIMULATOR = "/api/simulator";
 const INTAKE_EVALUATIONS = "/api/intake-evaluations";
-const CONVERSATIONS = "/api/copilot/conversations";
-const conversationPath = (conversationId: string) =>
-  `${CONVERSATIONS}/${encodeURIComponent(conversationId)}`;
 
 export const api = {
   // With no sign-in: a pass that signs in as the view-only demo login.
@@ -536,25 +524,7 @@ export const api = {
     post<Accepted>(`${proposalPath(roundId, proposalId)}/rejection`, {
       reason,
     }),
-  listConversations: () => request<ConversationSummary[]>(CONVERSATIONS),
-  getConversation: (conversationId: string) =>
-    request<Conversation>(conversationPath(conversationId)),
-  startConversation: (message: string) =>
-    askTheCopilot(CONVERSATIONS, { message }),
-  sendMessage: (conversationId: string, message: string) =>
-    askTheCopilot(`${conversationPath(conversationId)}/messages`, { message }),
-  answerConfirmation: (
-    conversationId: string,
-    turnId: string,
-    answer: ConfirmationAnswer,
-    // A message to a customer as the handler left it on its card.
-    text: string | null = null,
-  ) =>
-    askTheCopilot(`${conversationPath(conversationId)}/confirmation`, {
-      turn_id: turnId,
-      answer,
-      text,
-    }),
+  ...copilotApi,
   getWhatsAppMode: () => request<WhatsAppMode>(`${WHATSAPP}/mode`),
   listChats: () => request<ChatLine[]>(`${WHATSAPP}/chats`),
   getChat: (chatId: string) => request<Chat>(chatPath(chatId)),

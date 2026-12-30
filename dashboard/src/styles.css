@@ -2256,7 +2256,7 @@ fieldset.panel legend + * {
   white-space: nowrap;
 }
 
-/* The foot: the message box and who is signed in. */
+/* The foot: the message box, and who is signed in or what a visitor has left. */
 .copilot-foot {
   display: grid;
   gap: 8px;
@@ -2324,6 +2324,8 @@ fieldset.panel legend + * {
   cursor: not-allowed;
 }
 
+.message-count,
+.demo-note,
 .signed-in-as {
   font-size: 0.75rem;
   color: var(--muted);

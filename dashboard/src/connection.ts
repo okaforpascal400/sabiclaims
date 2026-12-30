@@ -2,7 +2,8 @@ import { accessToken } from "./auth";
 import { ApiError, reasonFor } from "./refusals";
 
 // How the dashboard's API sends each request to the backend and reads its
-// answer or its refusal. Only api.ts uses it.
+// answer or its refusal. Only api.ts and
+// copilotApi.ts use it.
 
 // Sends a request with the signed-in handler's access token, if any. A message to
 // the Copilot, or an answer to its confirmation, goes with a sign-in renewed

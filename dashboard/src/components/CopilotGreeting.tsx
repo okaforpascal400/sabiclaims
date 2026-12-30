@@ -1,27 +1,34 @@
 import { Sparkles } from "lucide-react";
-import { SUGGESTED_QUESTIONS } from "../copilot";
+import {
+  DEMO_GREETING,
+  DEMO_QUESTIONS,
+  GREETING,
+  SUGGESTED_QUESTIONS,
+} from "../copilot";
 
 // What an empty conversation shows: a greeting by the handler's first name, and
-// a few questions to start from, each sent with a click.
+// a few questions to start from, each sent with a click. A visitor to the demo has
+// no name to greet, and is promised only what the demo's Copilot does.
 export function CopilotGreeting({
   name,
+  visitor,
   onAsk,
   disabled,
 }: Readonly<{
   name: string;
+  visitor: boolean;
   onAsk: (question: string) => void;
   disabled: boolean;
 }>) {
   const [first] = name.split(" ");
   return (
     <div className="greeting">
-      <p className="greeting-hello">Hello, {first}.</p>
-      <p className="greeting-lead">
-        Ask me about the queue, a claim or the policy wording, or have me do the
-        work. I work as you, so I can see and do what you can.
+      <p className="greeting-hello">
+        {visitor ? "Hello." : `Hello, ${first}.`}
       </p>
+      <p className="greeting-lead">{visitor ? DEMO_GREETING : GREETING}</p>
       <ul className="suggestions" aria-label="Questions to ask">
-        {SUGGESTED_QUESTIONS.map((question) => (
+        {(visitor ? DEMO_QUESTIONS : SUGGESTED_QUESTIONS).map((question) => (
           <li key={question}>
             <button
               type="button"

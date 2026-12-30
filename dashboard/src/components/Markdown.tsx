@@ -28,21 +28,18 @@ function linkClaims() {
 }
 
 // A path on the dashboard, such as /claims/CLM-1003, rather than another site,
-// which //host also names.
+// which //host and /\host also name, as a browser reads them.
 const ownPage = (href: string) =>
-  href.startsWith("/") && !href.startsWith("//");
+  href.startsWith("/") &&
+  URL.canParse(href, location.origin) &&
+  new URL(href, location.origin).origin === location.origin;
 
-// A link to one of the dashboard's own pages stays in the dashboard; any other
-// opens in a tab of its own.
+// An answer reaches only the dashboard's own pages. A link anywhere else is left as
+// its words, and an image is left out, since a customer's message could have the
+// Copilot write either to carry what's in an answer to another site.
 const components: Components = {
   a: ({ href = "", children }) =>
-    ownPage(href) ? (
-      <Link to={href}>{children}</Link>
-    ) : (
-      <a href={href} target="_blank" rel="noreferrer">
-        {children}
-      </a>
-    ),
+    ownPage(href) ? <Link to={href}>{children}</Link> : children,
   table: ({ children }) => (
     <div className="answer-table">
       <table>{children}</table>
@@ -50,12 +47,15 @@ const components: Components = {
   ),
 };
 
+const IMAGES = ["img"];
+
 // An answer of the Copilot's, written in Markdown, formatted.
 export function Markdown({ text }: Readonly<{ text: string }>) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, linkClaims]}
       components={components}
+      disallowedElements={IMAGES}
     >
       {text}
     </ReactMarkdown>

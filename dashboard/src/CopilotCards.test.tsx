@@ -149,22 +149,36 @@ it("formats the answer with claim links and its small print", async () => {
   expect(copilot.getByText("4 model calls, $0.0021, 12 seconds")).toBeDefined();
 });
 
-it("links a claim id once, even in a link, and opens another site in a tab of its own", async () => {
+it("links only to our own pages, each claim id once, and leaves another site as words", async () => {
   showConversation(
     turn({
       answer:
-        "See [CLM-1003](/claims/CLM-1003), https://example.com/CLM-1004 and [the guide](//example.com/claims).",
+        "See [CLM-1003](/claims/CLM-1003), https://example.com/a?b=1, [the guide](//example.com/claims) and [the form](/\\\\example.com/form).",
     }),
   );
   const copilot = await openSidebar();
   const links = await copilot.findAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "/claims/CLM-1003",
-    "https://example.com/CLM-1004",
-    "//example.com/claims",
+    // A page of our own that isn't there, not the other site.
+    "/%5Cexample.com/form",
   ]);
   expect(document.querySelector(".answer a a")).toBeNull();
-  expect(links[2].getAttribute("target")).toBe("_blank");
+  expect(document.querySelector(".answer")?.textContent).toContain("the guide");
+  expect(document.querySelector(".answer")?.textContent).toContain("the form");
+});
+
+it("loads no image an answer asks for, whichever way it's written", async () => {
+  showConversation(
+    turn({
+      answer:
+        "Here it is. ![Lena](https://example.com/a.png?name=Lena) ![b][b] <img src='https://example.com/c.png'>\n\n[b]: https://example.com/b.png",
+    }),
+  );
+  const copilot = await openSidebar();
+  expect(await copilot.findByText(/Here it is/)).toBeDefined();
+  expect(document.querySelector(".answer img")).toBeNull();
+  expect(document.querySelector(".answer a")).toBeNull();
 });
 
 it("shows the confirmation card from the app's records and answers its own turn", async () => {

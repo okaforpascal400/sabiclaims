@@ -1,5 +1,6 @@
 import { CircleAlert, Clock } from "lucide-react";
-import { STOPPED, smallPrint } from "../copilot";
+import { useEffect, useState } from "react";
+import { STOPPED, WAKING_AFTER_MS, WARMING_UP, smallPrint } from "../copilot";
 import type {
   ConfirmationAnswer,
   CopilotStep,
@@ -11,7 +12,7 @@ import { StepCard } from "./StepCard";
 
 // A small working indicator, while the Copilot works between steps. The
 // sidebar tells a screen reader where the turn stands, once.
-function Working() {
+function Working({ children = "Working" }: Readonly<{ children?: string }>) {
   return (
     <p className="working">
       <span className="working-dots" aria-hidden>
@@ -19,9 +20,24 @@ function Working() {
         <span />
         <span />
       </span>
-      Working
+      {children}
     </p>
   );
+}
+
+// The same for a visitor's message the demo's Copilot hasn't started on, which says
+// it is being woken up once that has taken a few seconds.
+function Waking() {
+  const [waking, setWaking] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setWaking(true);
+    }, WAKING_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  return <Working>{waking ? WARMING_UP : undefined}</Working>;
 }
 
 function Cards({ steps }: Readonly<{ steps: CopilotStep[] }>) {
@@ -43,11 +59,14 @@ export function CopilotTurn({
   onAnswer,
   answering,
   answerError,
+  visitor,
 }: Readonly<{
   turn: Turn;
   onAnswer: (turnId: string, answer: ConfirmationAnswer, text?: string) => void;
   answering: boolean;
   answerError?: string;
+  // Whether it's a visitor's to the demo, whose Copilot may need waking up.
+  visitor: boolean;
 }>) {
   const working = turn.status === "working";
   const stepWorking = turn.steps.some((step) => step.status === "working");
@@ -71,7 +90,9 @@ export function CopilotTurn({
         />
       )}
       <Cards steps={after} />
-      {working && !stepWorking && <Working />}
+      {working &&
+        !stepWorking &&
+        (visitor && turn.taken_at === null ? <Waking /> : <Working />)}
       {turn.answer && (
         <div className="from-copilot">
           <div className="answer">

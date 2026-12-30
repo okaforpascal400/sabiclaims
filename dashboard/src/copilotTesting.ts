@@ -52,6 +52,7 @@ export function turn(changes: Partial<CopilotTurn> = {}): CopilotTurn {
     confirmation_answer: null,
     confirmation_result: null,
     canceled_because: null,
+    taken_at: null,
     steps: [],
     ...changes,
   };

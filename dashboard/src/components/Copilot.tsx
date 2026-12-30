@@ -18,9 +18,13 @@ import { api } from "../api";
 import type { Handler } from "../handler";
 import {
   ASK_EVERY_MS,
+  DEMO_NOTE,
+  MESSAGE_LENGTH,
+  NO_MESSAGES_LEFT,
   OPENING,
   OVERLAY,
   TURN_STATES,
+  messagesLeft,
   saveConversation,
   saveOpen,
   savedConversation,
@@ -30,6 +34,7 @@ import {
 import {
   type ConfirmationAnswer,
   type Conversation,
+  type DemoCopilot,
   latestTurn,
   stillWorking,
 } from "../conversation";
@@ -105,13 +110,33 @@ function useCollapseOnEscape(
 
 // The Copilot, in a sidebar on the right of every signed-in page, open the first
 // time and collapsed to a slim tab when the handler chooses, which the browser
-// remembers for each handler, with the conversation open.
+// remembers for each handler, with the conversation open. The frame also holds the
+// page while the handler loads, before there is one.
 export function Copilot() {
   const handler = use(HandlerContext);
-  return handler ? <Sidebar handler={handler} /> : null;
+  if (!handler) return null;
+  if (handler.view_only) return <VisitorsCopilot guest={handler} />;
+  return <Sidebar handler={handler} />;
 }
 
-function Sidebar({ handler }: Readonly<{ handler: Handler }>) {
+// What a visitor to the demo may use of its Copilot, and a way to read it again.
+interface Demo extends DemoCopilot {
+  reload: () => void;
+}
+
+// The demo's own Copilot, for a visitor signed in as the view-only guest, while the
+// demo has one.
+function VisitorsCopilot({ guest }: Readonly<{ guest: Handler }>) {
+  const { data, reload } = useLoad(api.getDemoCopilot);
+  return data?.on ? (
+    <Sidebar handler={guest} demo={{ ...data, reload }} />
+  ) : null;
+}
+
+function Sidebar({
+  handler,
+  demo,
+}: Readonly<{ handler: Handler; demo?: Demo }>) {
   const id = handler.handler_id;
   const [open, setOpen] = useState(() => savedOpen(id));
   const [chosen, setChosen] = useState(() => savedConversation(id));
@@ -215,6 +240,7 @@ function Sidebar({ handler }: Readonly<{ handler: Handler }>) {
       <ConversationPane
         key={opened}
         handler={handler}
+        demo={demo}
         conversationId={chosen}
         onStarted={started}
         instead={
@@ -233,17 +259,54 @@ function Sidebar({ handler }: Readonly<{ handler: Handler }>) {
   );
 }
 
+// How a handler asks their Copilot, or a visitor the demo's: where a message goes, the
+// longest it may be, and what to do once one is sent or refused.
+function askingOf(demo?: Demo) {
+  if (!demo)
+    return {
+      start: api.startConversation,
+      send: api.sendMessage,
+      longest: MESSAGE_LENGTH,
+      noneLeft: undefined,
+      sent: () => undefined,
+    };
+  return {
+    start: api.startDemoConversation,
+    send: api.sendDemoMessage,
+    longest: demo.message_length,
+    noneLeft: demo.messages_left === 0 ? NO_MESSAGES_LEFT : undefined,
+    // Reads again how many messages are left.
+    sent: demo.reload,
+  };
+}
+
+// Who is asking, under the message box, or what a visitor to the demo may expect.
+function WhoAsks({
+  handler,
+  demo,
+}: Readonly<{ handler: Handler; demo?: Demo }>) {
+  if (!demo) return <p className="signed-in-as">Signed in as {handler.name}</p>;
+  return (
+    <>
+      <p className="demo-note">{DEMO_NOTE}</p>
+      <p className="signed-in-as">{messagesLeft(demo.messages_left)}</p>
+    </>
+  );
+}
+
 // The conversation open, or the greeting when there's none, and the box to ask
 // in. One the app no longer has, as after a reseed, counts as none, so the next
 // message starts a new one. A screen reader is told where the latest turn
 // stands, once, rather than every card as it changes.
 function ConversationPane({
   handler,
+  demo,
   conversationId: chosen,
   onStarted,
   instead,
 }: Readonly<{
   handler: Handler;
+  demo?: Demo;
   conversationId?: string;
   onStarted: (conversationId: string) => void;
   // What the sidebar shows in place of the conversation, if anything.
@@ -277,12 +340,18 @@ function ConversationPane({
     }
   }
 
+  const asking = askingOf(demo);
+  const visitor = demo !== undefined;
   const message = useAction(async (text: string) => {
-    if (conversationId === undefined) {
-      const first = await api.startConversation(text);
-      setStarted(first);
-      onStarted(first.conversation_id);
-    } else await showOrReread(api.sendMessage(conversationId, text));
+    try {
+      if (conversationId === undefined) {
+        const first = await asking.start(text);
+        setStarted(first);
+        onStarted(first.conversation_id);
+      } else await showOrReread(asking.send(conversationId, text));
+    } finally {
+      asking.sent();
+    }
   });
   const answer = useAction(
     async (turnId: string, given: ConfirmationAnswer, text?: string) => {
@@ -299,10 +368,11 @@ function ConversationPane({
       return (
         <CopilotGreeting
           name={handler.name}
+          visitor={visitor}
           onAsk={(question) => {
             void message.run(question);
           }}
-          disabled={message.sending}
+          disabled={message.sending || asking.noneLeft !== undefined}
         />
       );
     if (!conversation) return <StateMessage error={error} />;
@@ -315,6 +385,7 @@ function ConversationPane({
             onAnswer={(turnId, given, text) => {
               void answer.run(turnId, given, text);
             }}
+            visitor={visitor}
             answering={answer.sending}
             answerError={turn.turn_id === answered ? answer.error : undefined}
           />
@@ -336,12 +407,16 @@ function ConversationPane({
         <MessageBox
           onSend={message.run}
           waitingFor={
-            waitingFor(conversation) ?? (opening ? OPENING : undefined)
+            waitingFor(conversation) ??
+            (opening ? OPENING : undefined) ??
+            asking.noneLeft
           }
           sending={message.sending}
           error={message.error}
+          longest={asking.longest}
+          counted={visitor}
         />
-        <p className="signed-in-as">Signed in as {handler.name}</p>
+        <WhoAsks handler={handler} demo={demo} />
       </div>
     </>
   );

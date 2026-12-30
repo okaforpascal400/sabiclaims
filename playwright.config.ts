@@ -6,6 +6,8 @@ import {
   AUTH_STAND_IN,
   COPILOT_STAND_IN,
   DASHBOARD,
+  DEMO_COPILOT_STAND_IN,
+  DEMO_PASS_KEY,
   INTAKE_KEY,
   JUDGE_STAND_IN,
 } from "./e2e/servers";
@@ -34,9 +36,10 @@ export default defineConfig({
     {
       command: `uv run -m backend.seed && uv run -m uvicorn backend.main:app --port ${new URL(BACKEND).port}`,
       url: `${BACKEND}/api/health`,
-      // Empty DATABASE_URL, MODEL_NAME, UNDERCOVER_AGENT_RUNTIME and
-      // UNDERCOVER_COPILOT_RUNTIME keep the tests on SQLite, the default model and
-      // the stand-ins for the agent and the Copilot, whatever the shell has.
+      // Empty DATABASE_URL, MODEL_NAME, UNDERCOVER_AGENT_RUNTIME,
+      // UNDERCOVER_COPILOT_RUNTIME and UNDERCOVER_DEMO_QUEUE keep the tests on SQLite,
+      // the default model and the stand-ins for the agent and both Copilots, whatever
+      // the shell has.
       env: {
         UNDERCOVER_DB: "e2e/undercover.db",
         DATABASE_URL: "",
@@ -45,6 +48,9 @@ export default defineConfig({
         UNDERCOVER_AGENT_RUNTIME: "",
         UNDERCOVER_COPILOT: COPILOT_STAND_IN,
         UNDERCOVER_COPILOT_RUNTIME: "",
+        UNDERCOVER_DEMO_COPILOT: DEMO_COPILOT_STAND_IN,
+        UNDERCOVER_DEMO_QUEUE: "",
+        DEMO_PASS_KEY,
         VITE_SUPABASE_URL: AUTH_STAND_IN,
         JUDGE_URL: JUDGE_STAND_IN,
         OPENROUTER_API_KEY: "e2e-key",
@@ -77,6 +83,15 @@ export default defineConfig({
       command: "node e2e/copilot_stand_in.ts",
       url: `${COPILOT_STAND_IN}/ping`,
       env: { PORT: new URL(COPILOT_STAND_IN).port, UNDERCOVER_API: BACKEND },
+    },
+    {
+      command: "node e2e/copilot_stand_in.ts",
+      url: `${DEMO_COPILOT_STAND_IN}/ping`,
+      env: {
+        PORT: new URL(DEMO_COPILOT_STAND_IN).port,
+        UNDERCOVER_API: BACKEND,
+        DEMO: "true",
+      },
     },
     {
       command: "node e2e/auth_stand_in.ts",

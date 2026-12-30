@@ -76,7 +76,18 @@ export interface CopilotTurn {
   confirmation_answer: ConfirmationAnswer | null;
   confirmation_result: ActionResult | null;
   canceled_because: string | null;
+  // When the demo's Copilot started work on a visitor's message, and null before
+  // then and for a handler's.
+  taken_at: string | null;
   steps: CopilotStep[];
+}
+
+// The demo's Copilot as a visitor may use it: whether there is one, how many more
+// messages they may send, and the longest it takes.
+export interface DemoCopilot {
+  on: boolean;
+  messages_left: number;
+  message_length: number;
 }
 
 export interface ConversationSummary {

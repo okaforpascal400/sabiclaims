@@ -1,6 +1,6 @@
 import { ArrowUp } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { ASK, MESSAGE_LENGTH } from "../copilot";
+import { ASK } from "../copilot";
 import { FormError } from "./FormError";
 
 // The most lines the box grows to before it scrolls, where the browser can't
@@ -17,11 +17,16 @@ export function MessageBox({
   waitingFor,
   sending,
   error,
+  longest,
+  counted = false,
 }: Readonly<{
   onSend: (message: string) => Promise<boolean>;
   waitingFor?: string;
   sending: boolean;
   error?: string;
+  // The most characters it takes, and whether it shows how many are used.
+  longest: number;
+  counted?: boolean;
 }>) {
   const [message, setMessage] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -71,7 +76,7 @@ export function MessageBox({
           value={message}
           disabled={disabled}
           rows={Math.min(MOST_LINES, message.split("\n").length)}
-          maxLength={MESSAGE_LENGTH}
+          maxLength={longest}
           onChange={(event) => {
             setMessage(event.target.value);
           }}
@@ -86,6 +91,11 @@ export function MessageBox({
           <ArrowUp aria-hidden />
         </button>
       </div>
+      {counted && message !== "" && (
+        <p className="message-count">
+          {message.length} of {longest} characters
+        </p>
+      )}
     </form>
   );
 }

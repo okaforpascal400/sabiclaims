@@ -88,6 +88,30 @@ export const SUGGESTED_QUESTIONS = [
   "What does the policy wording say about baggage delays?",
 ];
 
+// The same for a visitor to the demo, whose Copilot only looks things up.
+export const GREETING =
+  "Ask me about the queue, a claim or the policy wording, or have me do the work. I work as you, so I can see and do what you can.";
+export const DEMO_GREETING =
+  "Ask me about the queue, a claim, a chat or the policy wording, and I'll look it up in the demo's records.";
+export const DEMO_QUESTIONS = [
+  "What needs a handler today?",
+  "Why was CLM-1018 referred to a handler?",
+  "How did the latest dispatch go?",
+  "What does the policy wording say about baggage delays?",
+];
+export const DEMO_NOTE =
+  "Demo: it can look things up, but it can't change anything. Please don't enter personal details.";
+export const NO_MESSAGES_LEFT = "You've used the messages in this demo";
+
+export function messagesLeft(left: number): string {
+  return `${String(left)} ${left === 1 ? "message" : "messages"} left in this demo`;
+}
+
+// The demo's Copilot sleeps between visitors, so a message it hasn't started on after
+// this long is waking it up.
+export const WAKING_AFTER_MS = 3000;
+export const WARMING_UP = "Warming up, about 30 seconds...";
+
 // Why the message box can't take a message yet, if it can't.
 export function waitingFor(conversation?: Conversation): string | undefined {
   const status = latestTurn(conversation)?.status;
