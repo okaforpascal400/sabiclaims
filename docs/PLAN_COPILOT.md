@@ -181,7 +181,7 @@ Found live and fixed: on a queue no dispatch had worked yet, the Copilot answere
 - [x] "What do you remember about me?" lists the notes, and "Forget that" removes one from the database.
 - [x] The notes are still there after `npm run seed`.
 - [x] It all works with no AWS setting or credentials anywhere.
-- [ ] `npm run check` passes, in the parts `docs/PROCESS.md` gives for this laptop.
+- [x] `npm run check` passes, in the parts `docs/PROCESS.md` gives for this laptop.
 
 **What the live check found** (December 30, 2026, on the laptop's own database)
 - "What needs me today?", asked word for word by both: Okafor Pascal's Copilot answered in exactly three bullets, after a restart and in a new conversation; Dana Whitfield's answered in a list of three payouts and a paragraph, and said it had no notes on them. The table held one note, HND-05's.
