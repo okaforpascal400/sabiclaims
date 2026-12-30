@@ -9,7 +9,6 @@ from sqlalchemy import insert, select, update
 
 from agent.copilot import criteria, waiting
 from agent.tests.copilot_driver import Copilot, started_run
-from agent.tests.memory_stand_in import MemoryStandIn
 from agent.tests.stubs import call, stub
 from backend.database import engine, handler_decisions, now, payments
 from backend.tests.claim_requests import decide, held, sign_off, start
@@ -133,7 +132,6 @@ def test_the_success_criteria(client, copilot: Copilot, agent_calls):
 
 def test_the_answer_is_written_in_code(client, copilot: Copilot, agent_calls):
     claims = handlers_decided()
-    copilot.store = MemoryStandIn()
     turn = check(
         copilot, client, agent_calls, lambda run: work_the_copies(client, run, claims)
     )
@@ -148,8 +146,6 @@ def test_the_answer_is_written_in_code(client, copilot: Copilot, agent_calls):
     assert (turn["status"], turn["model_calls"]) == ("done", 1)
     [card] = [c for c in turn["steps"] if c["tool"] == "check_success_criteria"]
     assert (card["kind"], card["answer"]) == ("action", criteria)
-    message, answer = copilot.store.events
-    assert (message.message.text, answer.message.text) == (CHECK, criteria)
     copilot.model = stub("We're doing well.")
     conversation_id = copilot.last_payload()["conversation_id"]
     later = copilot.ask("Thanks", conversation_id)["turns"][-1]

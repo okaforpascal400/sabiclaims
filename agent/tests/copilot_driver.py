@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.base import BaseStore
+from langgraph.store.memory import InMemoryStore
 from langgraph.types import StateSnapshot
 
 from agent.copilot import turns
@@ -41,7 +42,7 @@ class Copilot:
     payloads: list[dict[str, Any]]
     model: StubModel = field(default_factory=stub)
     saver: InMemorySaver = field(default_factory=InMemorySaver)
-    store: BaseStore | None = None
+    store: BaseStore = field(default_factory=InMemoryStore)
 
     def model_for(self, sign_in: str) -> BaseChatModel:
         return self.model
@@ -64,7 +65,7 @@ class Copilot:
         else:
             sent = send_message(self.dashboard, conversation_id, message, email)
         assert sent.status_code == 202, sent.json()
-        turns.take_turn(self.turn(), self.saver)
+        turns.take_turn(self.turn(), self.saver, self.store)
         return self.read(self.last_payload()["conversation_id"], email)
 
     def answer(self, conversation_id: str, given: str, email=DANA):
@@ -85,7 +86,7 @@ class Copilot:
     def carry_on(self) -> None:
         """Have the Copilot carry on the turn the app last asked about with the
         answer the app recorded."""
-        turns.answer_confirmation(self.turn(), self.saver)
+        turns.answer_confirmation(self.turn(), self.saver, self.store)
 
     def graph_state(self, conversation_id: str) -> StateSnapshot:
         """The conversation's graph's saved state."""

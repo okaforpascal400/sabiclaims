@@ -120,6 +120,38 @@ def test_a_failure_to_get_ready_answers_503_and_the_next_request_tries_again(
     assert app.invoke(HEALTH).json() == {"healthy": True}
 
 
+class PoolStandIn:
+    """A pool that's only opened and closed."""
+
+    closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_the_memory_is_set_up_on_the_pool_as_it_gets_ready(copilot_app, monkeypatch):
+    pool, set_up = PoolStandIn(), []
+    app = copilot_app()
+    monkeypatch.setattr(app.module, "open_checkpoint_pool", lambda: pool)
+    monkeypatch.setattr(app.module.memory, "set_up", set_up.append)
+    assert app.invoke(HEALTH).json() == {"healthy": True}
+    assert app.invoke(HEALTH).json() == {"healthy": True}
+    assert set_up == [pool]
+    assert not pool.closed
+
+
+def test_a_memory_that_cant_be_set_up_closes_the_pool(copilot_app, monkeypatch):
+    def refused(pool):
+        raise ConnectionError("Supabase isn't answering")
+
+    pool = PoolStandIn()
+    app = copilot_app()
+    monkeypatch.setattr(app.module, "open_checkpoint_pool", lambda: pool)
+    monkeypatch.setattr(app.module.memory, "set_up", refused)
+    assert app.invoke(HEALTH).status_code == 503
+    assert pool.closed
+
+
 class HeldTurns:
     """Holds each turn the Copilot works open until the test releases it."""
 
@@ -127,10 +159,10 @@ class HeldTurns:
         self.working = threading.Event()
         self.release = threading.Event()
 
-    def take_turn(self, turn, saver):
+    def take_turn(self, turn, saver, store):
         self.working.set()
         self.release.wait(SETTLE)
-        return take(turn, saver)
+        return take(turn, saver, store)
 
 
 take = turns.take_turn
@@ -192,7 +224,7 @@ def test_a_turn_is_checked_then_worked_in_the_background(
 def test_a_turn_that_raised_is_logged_and_its_conversation_goes_on(
     copilot: Copilot, copilot_app, monkeypatch, caplog
 ):
-    def broken(turn, saver):
+    def broken(turn, saver, store):
         raise RuntimeError("The app can't be reached")
 
     monkeypatch.setattr(turns, "take_turn", broken)

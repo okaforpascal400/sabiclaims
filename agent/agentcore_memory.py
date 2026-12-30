@@ -1,4 +1,4 @@
-"""AgentCore Memory as a LangGraph store, which both agents' memories use: the store
+"""AgentCore Memory as a LangGraph store, which the claim agent's memory uses: the store
 for a Memory's id, in the AWS CLI's region, and what it raises when AgentCore can't
 be reached or refuses a call."""
 

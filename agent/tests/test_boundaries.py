@@ -126,7 +126,6 @@ SHARED = {
     "checkpoints",
     "tool_route",
     "context_tools",
-    "agentcore_memory",
     "agentcore_app",
     "identity",
     "routes",
@@ -179,8 +178,9 @@ def test_the_entry_point_hands_the_work_on_and_drives_none_of_it():
     assert "work" in imports_of("entrypoint")
 
 
-def test_the_copilots_memory_uses_only_agentcore_memory():
+def test_the_copilots_memory_uses_only_the_pool():
     theirs = imports_of("copilot.memory") & (agents_modules() | copilot_modules())
-    assert theirs == {"agentcore_memory"}
-    for module in copilot_modules() - {"copilot.graph", "copilot.turns"}:
+    assert theirs == {"checkpoints"}
+    users = {"graph", "tools", "instructions", "entrypoint", "clear_notes"}
+    for module in copilot_modules() - {f"copilot.{name}" for name in users}:
         assert "copilot.memory" not in imports_of(module), module

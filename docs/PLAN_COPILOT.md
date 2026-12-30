@@ -158,18 +158,36 @@ Found live and fixed: on a queue no dispatch had worked yet, the Copilot answere
 
 - `agent/copilot/memory.py` keeps notes in a `PostgresStore` on the Copilot's connection pool, in the `undercover` schema, under `("handlers", <handler id>)`. The id comes from the sign-in, never from the model.
 - Three tools: `remember` (a preference or a fact, up to 300 characters), `list_notes` and `forget`. Each shows as a card, so nothing is remembered silently.
-- Every turn starts by reading the handler's notes. They shape how the Copilot answers, and never permit anything.
+- Every turn reads the handler's notes. They shape how the Copilot answers, and never permit anything.
 - AgentCore Memory is removed from the Copilot. The claim agent's own use of it isn't touched.
 - Reseeding rebuilds only the app's own tables, so notes survive it. A command clears one handler's notes.
 
-**Tests:** a note saved in one conversation and read in another; one handler's notes never reaching another; the 50-note limit; forgetting; a store that can't be reached, with the turn still answered. The tests use LangGraph's in-memory store.
+**How it's built**
+
+1. **The store.** `memory.py` is the only module that touches it: `store_on(pool)`, `set_up(pool)`, `notes_of`, `remember`, `forget` and `clear`, each for one handler's id. The store matches the namespace whole, so `HND-01` never reaches `HND-010`. The Copilot sets its table up as it gets ready, beside the checkpoints'.
+2. **A note** is its text and an id made from the text, so the same note saved twice, as by a tool run again after a restart, is one note. A handler has at most 50; the next is refused, and the Copilot says to forget one first.
+3. **The tools** take the note's words or its id. Whose note it is comes from the turn's context, which the app filled from the sign-in, so there is no input a model could name another handler in.
+4. **Reading them.** The notes go into the instructions as each model call is built, up to a turn's 25 calls, and are never copied into the conversation's saved state. So a note just saved or forgotten counts at once, and the graph loses its `recall` and `remember` nodes. No card shows for the reading.
+5. **What may be a note.** The instructions say: only what the handler says of themself or how they like to work, never what a claim, a customer's message or a document says, and nothing about a customer. [ASSUMPTION] That is a goal the model follows, not a rule in code. The code's guarantees are the card, the 300 characters, the 50 notes, and that a note permits nothing: every check on an action stays where it is.
+6. **A store that can't be reached** is logged as a warning, and the turn is answered without the notes; the tools refuse, saying why. This covers the store alone failing, such as a dropped connection. When the whole database is down the turn fails, since the conversation is saved there too.
+7. **Clearing one handler's notes:** `uv run --env-file .env -m agent.copilot.clear_notes HND-05`.
+8. **Removed:** `UNDERCOVER_COPILOT_MEMORY_ID`, from the Copilot, the tests and `agentcore/`'s settings, and the Copilot's Memory rights in `runtime/copilot_policy.json`.
+
+**Tests:** a note saved in one conversation and read in another; one handler's notes never reaching another, nor forgotten by another; the 50-note limit; a note too long; the same note twice; forgetting; a store that can't be reached, with the turn still answered; clearing one handler's notes and nobody else's. The tests use LangGraph's in-memory store.
 
 **Success criteria**
-- [ ] Dana says "Keep my answers to three bullet points". A new conversation, after a restart, follows it.
-- [ ] Marcus Oyelaran's Copilot knows nothing of it.
-- [ ] "What do you remember about me?" lists the notes, and "Forget that" removes one from the database.
-- [ ] The notes are still there after `npm run seed`.
-- [ ] It all works with no AWS setting or credentials anywhere.
+- [x] Okafor Pascal (HND-05) says "Keep my answers to three bullet points", and a card shows the note. A new conversation, after a restart, follows it.
+- [x] Dana Whitfield's Copilot knows nothing of it: asked what it remembers, it says nothing, its answer to the same question doesn't follow it, and the database holds the note under HND-05 alone.
+- [x] "What do you remember about me?" lists the notes, and "Forget that" removes one from the database.
+- [x] The notes are still there after `npm run seed`.
+- [x] It all works with no AWS setting or credentials anywhere.
+- [ ] `npm run check` passes, in the parts `docs/PROCESS.md` gives for this laptop.
+
+**What the live check found** (December 30, 2026, on the laptop's own database)
+- "What needs me today?", asked word for word by both: Okafor Pascal's Copilot answered in exactly three bullets, after a restart and in a new conversation; Dana Whitfield's answered in a list of three payouts and a paragraph, and said it had no notes on them. The table held one note, HND-05's.
+- An earlier answer to Okafor Pascal had three bullets and one closing sentence, so the model follows a note as it follows any instruction: nearly always, and not by a rule in code.
+- Just after saving a note the Copilot said "You already have this saved", since the next model call already read it. The tool now answers that it was saved just now, and the Copilot says "Saved".
+- `npm run seed` fails while the app is running, because it can't drop a table in use. With the app stopped it ran, and the note was still there.
 
 ## Phase 3: Safety
 

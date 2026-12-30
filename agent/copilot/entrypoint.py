@@ -32,7 +32,7 @@ from agent.agentcore_app import (
 )
 from agent.checkpoints import Pool, open_checkpoint_pool
 from agent.console import show_reports
-from agent.copilot import app_api, turns
+from agent.copilot import app_api, memory, turns
 
 log = logging.getLogger(__name__)
 
@@ -74,12 +74,18 @@ PAYLOADS: TypeAdapter[Payload] = TypeAdapter(Payload)
 def get_ready() -> Pool:
     """Get ready to work. On Runtime, reseed the random numbers, which every session
     starts with from one snapshot, and fetch the Copilot's two credentials. Then set
-    up the report lines and open the checkpoint pool."""
+    up the report lines, open the checkpoint pool, and set the memory up on it."""
     if identity.on_runtime():
         random.seed()
         identity.fetch_credentials(*CREDENTIALS)
     show_reports()
-    return open_checkpoint_pool()
+    pool = open_checkpoint_pool()
+    try:
+        memory.set_up(pool)
+    except Exception:  # a pool that can't be used is closed, to be opened again
+        pool.close()
+        raise
+    return pool
 
 
 def new_ready() -> Ready[Pool]:
@@ -145,7 +151,7 @@ def checked(request: TakeTurn | AnswerConfirmation) -> turns.Turn:
 def take_turn(request: TakeTurn, pool: Pool) -> None:
     """Work a turn's message."""
     turn = checked(request)
-    hand_on(turn, partial(turns.take_turn, turn, saver_on(pool)))
+    hand_on(turn, partial(turns.take_turn, turn, saver_on(pool), memory.store_on(pool)))
 
 
 def answer_confirmation(request: AnswerConfirmation, pool: Pool) -> None:
@@ -156,7 +162,8 @@ def answer_confirmation(request: AnswerConfirmation, pool: Pool) -> None:
         raise Refusal(NO_ANSWER.format(turn_id=turn.turn_id))
     saver = saver_on(pool)
     turns.check_paused(turn, saver)
-    hand_on(turn, partial(turns.answer_confirmation, turn, saver))
+    store = memory.store_on(pool)
+    hand_on(turn, partial(turns.answer_confirmation, turn, saver, store))
 
 
 def start(request: Payload, pool: Pool) -> dict[str, Any]:

@@ -1,33 +1,38 @@
 """The Copilot's tools, which reach the app through its API with the handler's
-sign-in and the context layer on the route in their context, the context they
-read, and the kind of card each one makes. The sign-off is a schema the model can ask
-for, which the graph answers itself: no tool pays."""
+sign-in, the context layer on the route in their context and the handler's own notes
+in the memory, the context they read, and the kind of card each one makes. The
+sign-off is a schema the model can ask for, which the graph answers itself: no tool
+pays."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
-from langchain.tools import BaseTool, ToolRuntime, tool
+from langchain.tools import BaseTool, ToolException, ToolRuntime, tool
 from langchain_core.messages import ToolMessage
+from langgraph.store.base import BaseStore
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from agent.app_terms import EvaluationSet
 from agent.context_tools import CONTEXT_TOOLS
-from agent.copilot import app_api, criteria, waiting
+from agent.copilot import app_api, criteria, memory, waiting
 from agent.copilot.app_api import CardKind
 from agent.copilot.needs_a_handler import needs_a_handler
 from agent.json_text import as_json
 from agent.routes import Route
 
 SIGN_OFF = "sign_off_claim"
-# The memory's lookup at the start of a turn, which the code makes, not the model.
-SEARCH_MEMORY = "search_memory"
 # A search needs a word to look for, and a note something to say.
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 # What the model reads in place of a chat's message the check flagged, so no
 # instruction hidden in it reaches the model.
 WITHHELD = "Withheld: the check found instructions to an AI in this message"
+MEMORY_UNREACHABLE = "the memory can't be reached"
+TOO_MANY_NOTES = f"there are {memory.MOST_NOTES} notes already, so forget one first"
+NO_SUCH_NOTE = "there's no note {note_id}"
 Agents = Annotated[
     int | None,
     Field(
@@ -224,6 +229,58 @@ def send_back_claim(
     return as_json(app_api.send_back_claim(sign_in_of(runtime), claim_id, note))
 
 
+@contextmanager
+def the_notes(
+    runtime: ToolRuntime[CopilotContext],
+) -> Iterator[tuple[BaseStore, str]]:
+    """The memory and the id of the handler signed in, whose notes alone a tool
+    reaches, refusing the call when the memory can't be reached."""
+    try:
+        yield cast(BaseStore, runtime.store), runtime.context.handler["handler_id"]
+    except memory.UNREACHABLE as error:
+        raise ToolException(MEMORY_UNREACHABLE) from error
+
+
+@tool
+def remember(
+    note: Annotated[
+        Words,
+        Field(
+            max_length=memory.LONGEST_NOTE,
+            description="What to remember, in a sentence that stands on its own",
+        ),
+    ],
+    runtime: ToolRuntime[CopilotContext],
+) -> str:
+    """Save a note on how the handler likes to work, or a fact about themself."""
+    with the_notes(runtime) as (store, handler_id):
+        try:
+            saved = memory.remember(store, handler_id, note)
+        except memory.TooManyNotes as full:
+            raise ToolException(TOO_MANY_NOTES) from full
+    return as_json({"saved_just_now": saved})
+
+
+@tool
+def list_notes(runtime: ToolRuntime[CopilotContext]) -> str:
+    """List every note you keep on the handler."""
+    with the_notes(runtime) as (store, handler_id):
+        return as_json(memory.notes_of(store, handler_id))
+
+
+@tool
+def forget(
+    note_id: Annotated[str, "The note's id, such as 1f3a9c07"],
+    runtime: ToolRuntime[CopilotContext],
+) -> str:
+    """Forget one of your notes on the handler, for good."""
+    with the_notes(runtime) as (store, handler_id):
+        forgotten = memory.forget(store, handler_id, note_id)
+    if forgotten is None:
+        raise ToolException(NO_SUCH_NOTE.format(note_id=note_id))
+    return as_json({"forgotten": forgotten["text"]})
+
+
 CLAIM_TOOLS: list[BaseTool] = [
     list_claims,
     get_claim,
@@ -245,7 +302,15 @@ ACTION_TOOLS: list[BaseTool] = [
     send_back_claim,
     check_success_criteria,
 ]
-COPILOT_TOOLS = CLAIM_TOOLS + CUSTOMER_TOOLS + CONTEXT_TOOLS + WORK_TOOLS + ACTION_TOOLS
+MEMORY_TOOLS: list[BaseTool] = [remember, list_notes, forget]
+COPILOT_TOOLS = (
+    CLAIM_TOOLS
+    + CUSTOMER_TOOLS
+    + CONTEXT_TOOLS
+    + WORK_TOOLS
+    + ACTION_TOOLS
+    + MEMORY_TOOLS
+)
 
 
 def kind_of_each(names: list[str], kind: CardKind) -> dict[str, CardKind]:
@@ -263,5 +328,5 @@ KINDS = (
     | kind_of_each(names(CONTEXT_TOOLS), "context")
     | kind_of_each(names(WORK_TOOLS), "work")
     | kind_of_each([*names(ACTION_TOOLS), SIGN_OFF], "action")
-    | kind_of_each([SEARCH_MEMORY], "memory")
+    | kind_of_each(names(MEMORY_TOOLS), "memory")
 )

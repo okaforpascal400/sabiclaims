@@ -1,135 +1,194 @@
-"""The Copilot's memory of each handler: searched as a turn starts, with a card of
-what it found, which goes into the instructions, and the handler's message and the
-answer saved as the turn ends, and nothing else."""
+"""The Copilot's memory of each handler: notes it saves, lists and forgets with a
+card for each, read into its instructions in every conversation of that handler's
+and never in another's."""
 
 import logging
+from contextlib import nullcontext
 
-from langchain_core.messages import AIMessage, HumanMessage
+import psycopg
+import pytest
+from langgraph.store.base import BaseStore
+from langgraph.store.memory import InMemoryStore
 
-from agent import agentcore_memory
-from agent.copilot.memory import MEMORY_ID, memory_store
+from agent.copilot import clear_notes, memory
 from agent.tests.copilot_driver import Copilot
-from agent.tests.memory_stand_in import MemoryStandIn
 from agent.tests.stubs import call, stub
-from backend.tests.claim_requests import held
-from backend.tests.sign_in import MARCUS
+from backend.tests.sign_in import DANA, MARCUS
 
-PREFERENCE = "Dana likes amounts first, in short bullet points"
-QUESTION = "What needs me today?"
-ANSWER = "- $3,750.00 on CLM-1003, held for your sign-off"
+PREFERENCE = "Dana wants answers in three bullet points"
 
 
-def remembering() -> MemoryStandIn:
-    """A memory with one of Dana's preferences in it."""
-    return MemoryStandIn(memories=[("/handlers/HND-01/preferences/", PREFERENCE)])
+class Unreachable(InMemoryStore):
+    """A store whose database can't be reached."""
+
+    def batch(self, ops):
+        raise psycopg.OperationalError("connection refused")
 
 
-def test_a_turn_starts_with_what_the_copilot_remembers(copilot: Copilot):
-    copilot.store = remembering()
-    copilot.model = stub(ANSWER)
-    conversation = copilot.ask(QUESTION)
-    [turn] = conversation["turns"]
+def told_to_the_model(copilot: Copilot, prompt: int = 0) -> str:
+    """The instructions a model call was given."""
+    return copilot.model.prompts[prompt][0].text
+
+
+def cards_of(turn):
+    return [(c["tool"], c["kind"], c["input"], c["status"]) for c in turn["steps"]]
+
+
+def texts(store: BaseStore, handler_id: str) -> list[str]:
+    return [note["text"] for note in memory.notes_of(store, handler_id)]
+
+
+def dana_told_it(copilot: Copilot) -> str:
+    """Dana tells the Copilot a preference, which it saves; the note's id."""
+    copilot.model = stub(call("remember", note=PREFERENCE), "I'll remember that.")
+    copilot.ask("Keep my answers to three bullet points")
+    [note] = memory.notes_of(copilot.store, "HND-01")
+    return note["note_id"]
+
+
+def test_a_note_saved_in_one_conversation_is_read_in_another(copilot: Copilot):
+    copilot.model = stub(call("remember", note=PREFERENCE), "I'll remember that.")
+    first = copilot.ask("Keep my answers to three bullet points")
+    [turn] = first["turns"]
+    assert cards_of(turn) == [("remember", "memory", PREFERENCE, "done")]
+    assert "saved_just_now" in turn["steps"][0]["answer"]
+    assert "Nothing yet." in told_to_the_model(copilot)
+    assert PREFERENCE in told_to_the_model(copilot, 1)
+    copilot.model = stub("- One\n- Two\n- Three")
+    second = copilot.ask("What needs me today?")
+    assert second["conversation_id"] != first["conversation_id"]
+    assert PREFERENCE in told_to_the_model(copilot)
+    assert second["turns"][0]["steps"] == []
+
+
+def test_one_handlers_notes_never_reach_another(copilot: Copilot):
+    note_id = dana_told_it(copilot)
+    copilot.model = stub(
+        call("list_notes"), call("forget", note_id=note_id), "I know nothing yet."
+    )
+    [turn] = copilot.ask("What do you remember about me?", email=MARCUS)["turns"]
+    listed, forgotten = turn["steps"]
+    assert listed["answer"] == "[]"
+    assert (forgotten["status"], forgotten["reason"]) == (
+        "refused",
+        f"there's no note {note_id}",
+    )
+    for prompt in copilot.model.prompts:
+        assert PREFERENCE not in repr(prompt)
+    assert texts(copilot.store, "HND-01") == [PREFERENCE]
+    assert texts(copilot.store, "HND-02") == []
+
+
+def test_no_tool_lets_the_model_name_a_handler(copilot: Copilot):
+    copilot.ask("Hello")
+    [bound] = copilot.model.bound_tools
+    notes = [t for t in bound if getattr(t, "name", "") in memory_tools()]
+    assert {t.name: set(t.tool_call_schema.model_fields) for t in notes} == {
+        "remember": {"note"},
+        "list_notes": set(),
+        "forget": {"note_id"},
+    }
+
+
+def memory_tools() -> set[str]:
+    return {"remember", "list_notes", "forget"}
+
+
+def test_forgetting_a_note(copilot: Copilot):
+    note_id = dana_told_it(copilot)
+    copilot.model = stub(
+        call("list_notes"), call("forget", note_id=note_id), "Forgotten."
+    )
+    [turn] = copilot.ask("Forget that")["turns"]
+    listed, forgotten = turn["steps"]
+    assert PREFERENCE in listed["answer"]
+    assert (forgotten["kind"], forgotten["status"]) == ("memory", "done")
+    assert PREFERENCE in forgotten["answer"]
+    assert texts(copilot.store, "HND-01") == []
+    assert PREFERENCE not in told_to_the_model(copilot, 2)
+
+
+def test_the_most_notes_a_handler_has(copilot: Copilot):
+    for number in range(memory.MOST_NOTES):
+        memory.remember(copilot.store, "HND-01", f"Note {number}")
+    copilot.model = stub(call("remember", note="One more"), "I can't.")
+    [turn] = copilot.ask("Remember one more")["turns"]
     [card] = turn["steps"]
-    assert (card["tool"], card["kind"], card["input"], card["status"]) == (
-        "search_memory",
-        "memory",
-        QUESTION,
-        "done",
+    assert (card["status"], card["reason"]) == (
+        "refused",
+        "there are 50 notes already, so forget one first",
     )
-    assert card["answer"] == f"- {PREFERENCE}"
-    [system, *_] = copilot.model.prompts[0]
-    assert f"- {PREFERENCE}" in system.text
-    assert copilot.store.searched == ["/handlers/HND-01"]
+    assert "One more" not in texts(copilot.store, "HND-01")
+    memory.remember(copilot.store, "HND-01", "Note 7")
+    assert len(texts(copilot.store, "HND-01")) == memory.MOST_NOTES
+    memory.remember(copilot.store, "HND-02", "Another handler's first")
+    assert texts(copilot.store, "HND-02") == ["Another handler's first"]
 
 
-def test_a_turn_saves_the_message_and_the_answer_and_nothing_else(
-    client, copilot: Copilot
-):
-    held(client, "CLM-1003", 3750.0)
-    copilot.store = remembering()
-    copilot.model = stub(call("get_claim", claim_id="CLM-1003"), ANSWER)
-    conversation_id = copilot.ask(QUESTION)["conversation_id"]
-    message, answer = copilot.store.events
-    assert (message.actor, message.session) == ("HND-01", conversation_id)
-    assert (answer.actor, answer.session) == ("HND-01", conversation_id)
-    assert isinstance(message.message, HumanMessage)
-    assert isinstance(answer.message, AIMessage)
-    assert (message.message.text, answer.message.text) == (QUESTION, ANSWER)
-    sign_in = copilot.last_payload()["sign_in"]
-    assert sign_in not in repr(copilot.store.events)
+def test_a_note_too_long_isnt_saved(copilot: Copilot):
+    copilot.model = stub(call("remember", note="a" * 301), "That's too long.")
+    [turn] = copilot.ask("Remember this")["turns"]
+    [card] = turn["steps"]
+    assert (card["status"], turn["status"]) == ("refused", "done")
+    assert texts(copilot.store, "HND-01") == []
+    copilot.model = stub(call("remember", note="a" * 300), "Saved.")
+    copilot.ask("Remember this")
+    assert texts(copilot.store, "HND-01") == ["a" * 300]
 
 
-def test_each_handler_is_searched_alone(copilot: Copilot):
-    copilot.store = remembering()
-    copilot.model = stub("Hello, Marcus.")
-    [turn] = copilot.ask("Hello", email=MARCUS)["turns"]
-    assert copilot.store.searched == ["/handlers/HND-02"]
-    assert turn["steps"][0]["answer"] == "Nothing remembered that bears on this"
-    assert PREFERENCE not in copilot.model.prompts[0][0].text
-    assert [event.actor for event in copilot.store.events] == ["HND-02", "HND-02"]
-
-
-def test_a_paused_turn_saves_once_after_its_answer(client, copilot: Copilot):
-    held(client, "CLM-1003", 3750.0)
-    copilot.store = remembering()
-    copilot.model = stub(call("sign_off_claim", claim_id="CLM-1003"))
-    conversation_id = copilot.ask("Sign off CLM-1003")["conversation_id"]
-    assert copilot.store.events == []
-    copilot.answer(conversation_id, "cancel")
-    message, answer = copilot.store.events
-    assert (message.message.text, answer.message.text) == (
-        "Sign off CLM-1003",
-        "I haven't signed off CLM-1003. What would you like to do instead?",
-    )
-
-
-def test_a_signed_off_turn_saves_once_after_the_models_answer(client, copilot: Copilot):
-    held(client, "CLM-1003", 3750.0)
-    copilot.store = remembering()
-    copilot.model = stub(call("sign_off_claim", claim_id="CLM-1003"))
-    conversation_id = copilot.ask("Sign off CLM-1003")["conversation_id"]
-    copilot.model = stub("Signed off and paid.")
-    copilot.answer(conversation_id, "sign_off")
-    message, answer = copilot.store.events
-    assert (message.message.text, answer.message.text) == (
-        "Sign off CLM-1003",
-        "Signed off and paid.",
-    )
-
-
-def test_with_memory_off_nothing_is_searched_or_saved(copilot: Copilot):
-    copilot.model = stub("Hello.")
-    [turn] = copilot.ask("Hello")["turns"]
-    assert turn["steps"] == []
-    assert "Nothing yet." in copilot.model.prompts[0][0].text
+def test_the_same_note_twice_is_one_note_on_one_line():
+    store = InMemoryStore()
+    first = memory.remember(store, "HND-01", "Amounts\n\n## first")
+    assert memory.remember(store, "HND-01", "Amounts ## first") == first
+    assert memory.notes_of(store, "HND-01") == [first]
+    assert first["text"] == "Amounts ## first"
 
 
 def test_a_memory_that_cant_be_reached(copilot: Copilot, caplog):
-    copilot.store = MemoryStandIn(reachable=False)
-    copilot.model = stub("Hello.")
-    [turn] = copilot.ask("Hello")["turns"]
+    copilot.store = Unreachable()
+    copilot.model = stub(call("remember", note=PREFERENCE), "I couldn't save that.")
+    [turn] = copilot.ask("Keep it short")["turns"]
     [card] = turn["steps"]
-    assert (card["tool"], card["status"]) == ("search_memory", "refused")
-    assert card["reason"].startswith("The memory can't be reached.")
-    assert (turn["status"], turn["answer"]) == ("done", "Hello.")
-    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert warning.getMessage().startswith(
-        "The Copilot's memory wasn't saved: EndpointConnectionError"
+    assert (card["status"], card["reason"]) == (
+        "refused",
+        "the memory can't be reached",
     )
+    assert (turn["status"], turn["answer"]) == ("done", "I couldn't save that.")
+    assert "Nothing yet." in told_to_the_model(copilot)
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings[0].startswith("The Copilot's memory wasn't read: OperationalError")
 
 
-def test_the_memory_is_read_from_its_setting(monkeypatch):
-    made = []
+def test_notes_arent_saved_in_the_conversations_state(copilot: Copilot):
+    dana_told_it(copilot)
+    copilot.model = stub("Hello.")
+    conversation_id = copilot.ask("Hello", email=DANA)["conversation_id"]
+    assert PREFERENCE not in repr(copilot.graph_state(conversation_id).values)
 
-    def recorder(**settings):
-        made.append(settings)
-        return MemoryStandIn()
 
-    monkeypatch.setattr(agentcore_memory, "AgentCoreMemoryStore", recorder)
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-2")
-    assert memory_store() is None
-    monkeypatch.setenv(MEMORY_ID, "undercover_copilot_memory-abc")
-    assert isinstance(memory_store(), MemoryStandIn)
-    assert made == [
-        {"memory_id": "undercover_copilot_memory-abc", "region_name": "eu-west-2"}
-    ]
+@pytest.fixture
+def one_pool(monkeypatch):
+    """The command's pool, opened on nothing, with its store in memory."""
+    store, pool, set_up = InMemoryStore(), object(), []
+    monkeypatch.setattr(clear_notes, "checkpoint_pool", lambda: nullcontext(pool))
+    monkeypatch.setattr(memory, "set_up", set_up.append)
+    monkeypatch.setattr(memory, "store_on", {pool: store}.get)
+    yield store
+    assert set_up == [pool]
+
+
+def test_clearing_one_handlers_notes(one_pool, capsys):
+    memory.remember(one_pool, "HND-01", "Short answers")
+    memory.remember(one_pool, "HND-01", "Amounts first")
+    memory.remember(one_pool, "HND-010", "Someone else's")
+    clear_notes.main(["HND-01"])
+    assert capsys.readouterr().out == "HND-01  2 notes cleared\n"
+    assert texts(one_pool, "HND-01") == []
+    assert texts(one_pool, "HND-010") == ["Someone else's"]
+
+
+def test_clearing_a_handler_with_no_notes_says_so(one_pool, capsys):
+    clear_notes.main(["hnd-05"])
+    assert capsys.readouterr().out == (
+        "hnd-05  has no notes: is that the handler's id?\n"
+    )

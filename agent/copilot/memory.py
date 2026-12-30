@@ -1,42 +1,86 @@
-"""AgentCore Memory, the Copilot's notes on each handler: the store a turn keeps
-them in when UNDERCOVER_COPILOT_MEMORY_ID is set, a search of one handler's
-memories, and the save of a handler's message and the Copilot's answer, and
-nothing else."""
+"""The Copilot's memory of each handler: the short notes it keeps on how they like to
+work, in LangGraph's Postgres store on the Copilot's connection pool, each handler's
+under a namespace of their own. Every function takes the one handler's id, which
+comes from their sign-in, and reaches no other's notes."""
 
-import os
+from hashlib import sha256
+from typing import TypedDict
 
-from langchain_core.messages import AIMessage, HumanMessage
+import psycopg
 from langgraph.store.base import BaseStore
+from langgraph.store.postgres import PostgresStore
 
-from agent.agentcore_memory import store_at
+from agent.checkpoints import Pool
 
-MEMORY_ID = "UNDERCOVER_COPILOT_MEMORY_ID"
-# Every memory of a handler is under /handlers/<handler>, its preferences under
-# /handlers/<handler>/preferences/ and the facts they told the Copilot under
-# /handlers/<handler>/facts/.
 HANDLERS = "handlers"
-MOST_FOUND = 5
+MOST_NOTES = 50
+LONGEST_NOTE = 300
+# Two conversations saving at once could pass MOST_NOTES, and no note may be hidden.
+MOST_READ = 2 * MOST_NOTES
+# What the store raises when it can't be reached or can't answer.
+UNREACHABLE = psycopg.Error
 
 
-def memory_store() -> BaseStore | None:
-    """AgentCore Memory at UNDERCOVER_COPILOT_MEMORY_ID, read now, or None when it
-    isn't set."""
-    memory_id = os.getenv(MEMORY_ID)
-    return store_at(memory_id) if memory_id else None
+class Note(TypedDict):
+    """One thing the Copilot remembers of a handler."""
+
+    note_id: str
+    text: str
 
 
-def recall(store: BaseStore, handler_id: str, query: str) -> list[str]:
-    """Search one handler's memories for what bears on their message, and return
-    each one's text."""
-    found = store.search((HANDLERS, handler_id), query=query, limit=MOST_FOUND)
-    return [item.value["content"] for item in found]
+class TooManyNotes(Exception):
+    """The handler has as many notes as the Copilot keeps."""
 
 
-def remember(
-    store: BaseStore, handler_id: str, conversation_id: str, message: str, answer: str
-) -> None:
-    """Save a handler's message and the Copilot's answer, with the handler as the
-    actor and the conversation as the session."""
-    actor_and_session = (handler_id, conversation_id)
-    store.put(actor_and_session, "message", {"message": HumanMessage(message)})
-    store.put(actor_and_session, "answer", {"message": AIMessage(answer)})
+def store_on(pool: Pool) -> BaseStore:
+    """A store of the turn's own on the process's pool."""
+    return PostgresStore(pool)
+
+
+def set_up(pool: Pool) -> None:
+    """Make the store's table in our own schema, once."""
+    PostgresStore(pool).setup()
+
+
+def id_of(text: str) -> str:
+    """A note's id, made from its text, so the same note saved twice is one."""
+    return sha256(text.encode()).hexdigest()[:8]
+
+
+def notes_of(store: BaseStore, handler_id: str) -> list[Note]:
+    """One handler's notes, the oldest first."""
+    found = store.search((HANDLERS, handler_id), limit=MOST_READ)
+    return [
+        {"note_id": item.key, "text": item.value["text"]}
+        for item in sorted(found, key=lambda item: item.created_at)
+    ]
+
+
+def remember(store: BaseStore, handler_id: str, text: str) -> Note:
+    """Save a note on a handler, on one line, or raise TooManyNotes when they have
+    MOST_NOTES others."""
+    text = " ".join(text.split())
+    note: Note = {"note_id": id_of(text), "text": text}
+    others = [n for n in notes_of(store, handler_id) if n != note]
+    if len(others) >= MOST_NOTES:
+        raise TooManyNotes
+    store.put((HANDLERS, handler_id), note["note_id"], {"text": text})
+    return note
+
+
+def forget(store: BaseStore, handler_id: str, note_id: str) -> Note | None:
+    """Delete one of a handler's notes and return it, or None when they have none
+    with that id."""
+    for note in notes_of(store, handler_id):
+        if note["note_id"] == note_id:
+            store.delete((HANDLERS, handler_id), note_id)
+            return note
+    return None
+
+
+def clear(store: BaseStore, handler_id: str) -> int:
+    """Delete every note of one handler's, and count them."""
+    notes = notes_of(store, handler_id)
+    for note in notes:
+        store.delete((HANDLERS, handler_id), note["note_id"])
+    return len(notes)

@@ -24,7 +24,6 @@ from agent import (
 )
 from agent import copilot as copilot_package
 from agent.copilot import entrypoint as copilot_entrypoint
-from agent.copilot import memory as copilot_memory
 from agent.copilot import turns
 from agent.direct import CONTEXT_URL
 from agent.tests.copilot_driver import Copilot
@@ -216,7 +215,6 @@ def copilot(dashboard, copilot_calls, monkeypatch):
     gives it, saving its state in memory."""
     driver = Copilot(dashboard, copilot_calls)
     monkeypatch.setattr(turns, "copilot_model", driver.model_for)
-    monkeypatch.setattr(copilot_memory, "memory_store", lambda: driver.store)
     return driver
 
 
@@ -275,6 +273,8 @@ def copilot_app(copilot, monkeypatch):
             module = importlib.import_module(name)
             monkeypatch.setattr(module, "open_checkpoint_pool", object)
             monkeypatch.setattr(module, "saver_on", lambda pool: copilot.saver)
+            monkeypatch.setattr(module.memory, "set_up", lambda pool: None)
+            monkeypatch.setattr(module.memory, "store_on", lambda pool: copilot.store)
             client = clients.enter_context(TestClient(module.app))
             return CopilotApp(client, with_key=False, module=module)
 

@@ -52,7 +52,7 @@ The secrets go into Secret Manager by hand (Phase 2), never through a file in th
 | `WHATSAPP_*` (four) | optional (Phase 6) | — | secrets | without them, the phone simulator stays on |
 | `K_SERVICE`, `PORT` | set by Cloud Run | set by Cloud Run | — | — |
 
-These stay unset, as on the laptop today: `UNDERCOVER_AGENT_RUNTIME`, `UNDERCOVER_COPILOT_RUNTIME`, `UNDERCOVER_COPILOT`, `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID`, `UNDERCOVER_COPILOT_MEMORY_ID` and every `AGENTCORE_CREDENTIAL_*`. Those are AgentCore's, and without them the agent calls the context layer directly and reads its keys from its environment.
+These stay unset, as on the laptop today: `UNDERCOVER_AGENT_RUNTIME`, `UNDERCOVER_COPILOT_RUNTIME`, `UNDERCOVER_COPILOT`, `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID` and every `AGENTCORE_CREDENTIAL_*`. Those are AgentCore's, and without them the agent calls the context layer directly and reads its keys from its environment.
 
 Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_HIDE_COPILOT=true`.
 

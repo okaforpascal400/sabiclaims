@@ -264,6 +264,9 @@ def test_the_copilots_tools(copilot: Copilot):
         "start_evaluation",
         "send_back_claim",
         "check_success_criteria",
+        "remember",
+        "list_notes",
+        "forget",
         "sign_off_claim",
     ]
     for tool in COPILOT_TOOLS:
@@ -290,7 +293,9 @@ def test_the_copilots_tools(copilot: Copilot):
         "list_evaluations": "work",
         "get_settings": "work",
         "wait_for_run": "work",
-        "search_memory": "memory",
+        "remember": "memory",
+        "list_notes": "memory",
+        "forget": "memory",
         "start_dispatch": "action",
         "start_evaluation": "action",
         "send_back_claim": "action",
