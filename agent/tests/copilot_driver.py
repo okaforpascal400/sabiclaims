@@ -16,10 +16,12 @@ from langgraph.types import StateSnapshot
 
 from agent.copilot import turns
 from agent.copilot.graph import copilot_graph
+from agent.tests.invoking import SETTLE
 from agent.tests.stubs import StubModel, stub
 from backend.tests.copilot_requests import (
     answer,
     conversation_of,
+    latest,
     send_message,
     start_conversation,
 )
@@ -92,6 +94,17 @@ class Copilot:
 
     def read(self, conversation_id: str, email=DANA) -> dict[str, Any]:
         return conversation_of(self.dashboard, conversation_id, email).json()
+
+
+def ended(dashboard, conversation_id):
+    """The conversation's latest turn, once the Copilot has stopped working on it."""
+    deadline = time.monotonic() + SETTLE
+    while (turn := latest(conversation_of(dashboard, conversation_id).json()))[
+        "status"
+    ] == "working":
+        assert time.monotonic() < deadline, "The Copilot didn't end the turn"
+        time.sleep(0.01)
+    return turn
 
 
 def started_run(agent_calls: list[dict[str, Any]]) -> str:

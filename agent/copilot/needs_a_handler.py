@@ -1,6 +1,7 @@
 """What needs a handler, worked out in code from the queue: the payouts held for
 sign-off with their amounts, the claims referred, the claims left for a handler,
-and any claim sent back that the agent hasn't taken up."""
+any claim sent back that the agent hasn't taken up, and how many claims wait for a
+handler to start a dispatch."""
 
 from typing import Any
 
@@ -26,4 +27,7 @@ def needs_a_handler(queue: list[dict[str, Any]]) -> dict[str, Any]:
         "sent_back_not_taken_up": [
             c["claim_id"] for c in queue if c["status"] == Status.SENT_BACK
         ],
+        "claims_waiting_for_a_dispatch": sum(
+            c["status"] == Status.WAITING for c in queue
+        ),
     }

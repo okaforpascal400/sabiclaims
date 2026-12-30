@@ -143,8 +143,9 @@ def post(
     headers: dict[str, str],
     wording: Wording,
 ) -> None:
-    """Post the payload to an AgentCore app's /invocations at its address on the
-    laptop, with the headers given."""
+    """Post the payload to an AgentCore app's /invocations at the address
+    given, with the headers given. A 504 is a proxy's: it passed the request on and
+    lost the answer."""
     try:
         response = client.post(
             url + INVOCATIONS, json=payload, headers=headers, timeout=LAPTOP_TIMEOUT
@@ -153,6 +154,8 @@ def post(
         raise not_running(wording) from error
     except httpx.TransportError as error:  # sent, then timed out or cut off
         raise MayHaveStarted(wording) from error
+    if response.status_code == HTTPStatus.GATEWAY_TIMEOUT:
+        raise MayHaveStarted(wording)
     take_answer(wording, response.status_code, response.content)
 
 

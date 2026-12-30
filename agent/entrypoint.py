@@ -1,12 +1,13 @@
 """The agent as an AgentCore app: one entrypoint takes the payload of each operation
 the app asks for, checks what it must, answers at once, and hands the work to
 agent/work.py on a thread of its own, which the AgentCore app's /ping reports as
-busy until it ends. npm run dev serves it on port 8080, and runtime/main.py runs it
-on AgentCore Runtime. Nothing happens as it's imported: it gets ready on its first
-request."""
+busy until it ends. A route of its own passes the Copilot's requests on to it. npm
+run dev serves it on port 8080, and runtime/main.py runs it on AgentCore Runtime.
+Nothing happens as it's imported: it gets ready on its first request."""
 
 import random
 import secrets
+from collections.abc import Mapping
 from functools import partial
 from typing import Annotated, Any, Literal
 
@@ -14,9 +15,12 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp, RequestContext
 from bedrock_agentcore.runtime.models import AUTHORIZATION_HEADER
 from langgraph.checkpoint.postgres import PostgresSaver
 from pydantic import Field, TypeAdapter
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import Response
 
-from agent import api, app_terms, identity, improver, improver_api
+from agent import api, app_terms, forwarding, identity, improver, improver_api
 from agent.agentcore_app import (
     ACCEPTED,
     HEALTHY,
@@ -52,6 +56,7 @@ NOT_READY = "The agent couldn't get ready: {error}"
 # The agent's credentials in AgentCore Identity on Runtime.
 CREDENTIALS = ("OPENROUTER_API_KEY", "UNDERCOVER_API_KEY", "DATABASE_URL")
 NEEDS_THE_KEY = "This needs the agent's API key"
+COPILOT_INVOCATIONS = "/copilot/invocations"
 NO_INTAKE_KEY = "The intake agent needs UNDERCOVER_INTAKE_KEY, which isn't set"
 
 
@@ -141,13 +146,13 @@ def new_ready() -> Ready[Workers]:
 ready = new_ready()
 
 
-def check_key(context: RequestContext) -> None:
+def check_key(headers: Mapping[str, str]) -> None:
     """Off Runtime, refuse a request without the agent's key as its bearer token
     with a 401. On Runtime, AWS has already checked that the caller may invoke the
     agent."""
     if identity.on_runtime():
         return
-    given = (context.request_headers or {}).get(AUTHORIZATION_HEADER, "")
+    given = headers.get(AUTHORIZATION_HEADER, "")
     if not secrets.compare_digest(given.encode(), f"Bearer {api_key()}".encode()):
         raise HTTPException(401, NEEDS_THE_KEY)
 
@@ -257,7 +262,7 @@ def invoke(payload: Any, context: RequestContext) -> dict[str, Any]:
     health check, read it, and start its work, or say why the agent won't."""
     workers = ready.get()
     if not is_the_health_check(payload):
-        check_key(context)
+        check_key(context.request_headers or {})
     request = read(PAYLOADS, payload)
     try:
         return start(request, workers)
@@ -265,3 +270,13 @@ def invoke(payload: Any, context: RequestContext) -> dict[str, Any]:
         return {"refused": str(refusal)}
     except Refused as refused:  # the app's refusal, such as a claim it doesn't know
         return {"refused": refused.detail}
+
+
+async def invoke_the_copilot(request: Request) -> Response:
+    """Pass a request for the Copilot on to it, once its key is checked, since on
+    Cloud Run only the agent's port is open."""
+    check_key(request.headers)
+    return await run_in_threadpool(forwarding.forward, await request.body())
+
+
+app.add_route(COPILOT_INVOCATIONS, invoke_the_copilot, methods=["POST"])

@@ -19,6 +19,7 @@ from backend import (
     agent_service,
     auth,
     copilot_service,
+    copilot_switch,
     judge,
     whatsapp,
     whatsapp_settings,
@@ -80,6 +81,7 @@ def no_aws(tmp_path, monkeypatch):
         agent_service.RUNTIME,
         copilot_service.COPILOT,
         copilot_service.RUNTIME,
+        copilot_switch.SERVICE,
     )
     on_runtime = [name for name in os.environ if name.startswith(identity.PREFIX)]
     for name in (*ours, *on_runtime, "AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_REGION"):

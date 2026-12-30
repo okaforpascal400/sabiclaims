@@ -82,6 +82,7 @@ def test_the_wait_for_a_dispatch(client, copilot: Copilot, agent_calls, monkeypa
         "referred": ["CLM-1018"],
         "left_for_a_handler": [],
         "sent_back_not_taken_up": [],
+        "claims_waiting_for_a_dispatch": 24,
     }
     run_reads = [h for _, path, h in reads.sent if path.startswith("/runs/")]
     assert len(run_reads) > 1
@@ -108,6 +109,7 @@ def test_what_needs_a_handler(client, copilot: Copilot):
         "referred": [],
         "left_for_a_handler": ["CLM-1001"],
         "sent_back_not_taken_up": ["CLM-1008"],
+        "claims_waiting_for_a_dispatch": 23,
     }
 
 

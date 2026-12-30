@@ -1,6 +1,7 @@
 """The Copilot, as the app calls it: a turn, or the answer to a confirmation, posted to
 its AgentCore app on the laptop, with no key, since the payload carries the
-handler's sign-in, or sent to its runtime on AgentCore Runtime when
+handler's sign-in; or to the agent's service in front of it, with the agent's key,
+when UNDERCOVER_COPILOT names one; or sent to its runtime on AgentCore Runtime when
 UNDERCOVER_COPILOT_RUNTIME names one, with the conversation's id as the session's,
 so a turn soon after the last reaches the same session."""
 
@@ -9,6 +10,7 @@ import os
 import httpx
 
 from backend import runtime_calls
+from backend.api_key import the_agents_key
 from backend.runtime_calls import Payload, Wording
 
 COPILOT = "UNDERCOVER_COPILOT"
@@ -27,14 +29,16 @@ copilot = httpx.Client()
 
 def ask(conversation_id: str, payload: Payload) -> None:
     """Ask the Copilot to work on a conversation, on Runtime in the conversation's
-    session when UNDERCOVER_COPILOT_RUNTIME names its runtime, read now, or else on
-    the laptop at UNDERCOVER_COPILOT. Raise NotTaken or MayHaveStarted when it
-    didn't, or may not have."""
+    session when UNDERCOVER_COPILOT_RUNTIME names its runtime, read now, or at
+    UNDERCOVER_COPILOT with the agent's key, or else on the laptop. Raise NotTaken
+    or MayHaveStarted when it didn't, or may not have."""
     if arn := os.getenv(RUNTIME):
         runtime_calls.invoke(arn, conversation_id, payload, WORDING)
+    elif url := os.getenv(COPILOT):
+        headers = {"Authorization": f"Bearer {the_agents_key()}"}
+        runtime_calls.post(copilot, url, payload, headers, WORDING)
     else:
-        url = os.getenv(COPILOT, LOCAL_COPILOT)
-        runtime_calls.post(copilot, url, payload, {}, WORDING)
+        runtime_calls.post(copilot, LOCAL_COPILOT, payload, {}, WORDING)
 
 
 def take_turn(conversation_id: str, turn_id: str, sign_in: str) -> None:

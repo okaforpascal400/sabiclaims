@@ -132,14 +132,27 @@ The free plan pauses a project after a week without activity. The laptop's may p
 - The code the deployment needs, tested on the laptop and not deployed: the forwarding route, the backend's use of `UNDERCOVER_COPILOT` with the key, the off check and the sidebar's off message.
 - The live site stays as it is: no Copilot, and `VITE_HIDE_COPILOT=true`.
 
+**How it's built**
+
+1. **The forwarding route.** `agent/forwarding.py` (new) posts a body to the Copilot at `http://127.0.0.1:8081/invocations` and gives back its answer as it is. It is given the body alone, so the key can't be passed on. `agent/entrypoint.py` adds `POST /copilot/invocations` to the agent's app: it checks the key with the same `check_key` as every other request, then forwards. A Copilot that isn't running answers 503, and one whose answer is lost 504, which the backend reads as "may have started". The route waits 15 seconds, longer than the backend's 10, so a slow Copilot reads as "may have started" to the backend, never as "not taken".
+2. **The key.** `backend/copilot_service.py` sends the agent's key when `UNDERCOVER_COPILOT` is set, and none to the laptop's default address.
+3. **The off check.** `backend/copilot_switch.py` (new) reads the agent service's minimum copies from the Cloud Run Admin API (`template.scaling.minInstanceCount`, which `agent-on`, `agent-off` and the 22:00 job set), with the token Cloud Run gives the backend's own account. Its one setting, `UNDERCOVER_AGENT_SERVICE`, is the service's full name, `projects/.../locations/.../services/...`; without it, as on the laptop, the Copilot is never off. An answer is kept 30 seconds. The three requests that ask the Copilot for work check it before they record anything, so a refused message leaves no failed turn behind.
+4. **When Google can't be asked.** [ASSUMPTION] The message is refused, with a reason of its own, and nothing is kept, so the next one asks again. Letting it through could wake a stopped copy, which may be cut short partway through a turn.
+5. **The sidebar's message.** The refusal's own words, "The Copilot is off. Turn the agent on to use it.", show under the conversation, where the sidebar already shows every refusal, and the message stays in the box. So the dashboard needs a test and no new code.
+6. **Then live, on the laptop:** the Copilot with `npm run dev` as Dana and as Pascal, a reload, the guest, and the same question through the forwarding route. Fix what's found wrong.
+
+Going live adds the container, both settings and the role; none of them is in `deploy/` yet.
+
 **Tests:** the forwarding route with the right key, a wrong key and none, and the key left out of what it forwards; the off check, on, off and unreachable; the sidebar's off message.
 
 **Success criteria**
-- [ ] `npm run check` passes, in the parts `docs/PROCESS.md` gives for this laptop.
-- [ ] "What needs me today?" as Dana Whitfield gets an answer that matches the queue, and a reload keeps the conversation.
-- [ ] The same answer comes through the forwarding route, with the agent and the Copilot both on the laptop.
-- [ ] A request to `/copilot/invocations` without the key is refused.
-- [ ] The guest sees no sidebar, and the backend refuses the guest a conversation.
+- [x] `npm run check` passes, in the parts `docs/PROCESS.md` gives for this laptop.
+- [x] "What needs me today?" as Dana Whitfield gets an answer that matches the queue, and a reload keeps the conversation.
+- [x] The same answer comes through the forwarding route, with the agent and the Copilot both on the laptop.
+- [x] A request to `/copilot/invocations` without the key is refused.
+- [x] The guest sees no sidebar, and the backend refuses the guest a conversation.
+
+Found live and fixed: on a queue no dispatch had worked yet, the Copilot answered that nothing needed the handler and left out the 26 claims waiting. What needs a handler now counts the claims waiting for a dispatch.
 
 ## Phase 2: Long-term memory for each handler
 

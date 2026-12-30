@@ -8,7 +8,7 @@ from functools import partial
 from fastapi import APIRouter
 from sqlalchemy import Connection
 
-from backend import conversations, copilot_service
+from backend import conversations, copilot_service, copilot_switch
 from backend.asking import commit_and_ask
 from backend.dependencies import Database, SignedIn, SignedInHandler, SignIn
 from backend.free_models import model_or_free
@@ -60,6 +60,7 @@ def start_conversation(
     request: MessageRequest, handler: SignedIn, sign_in: SignIn, db: Database
 ) -> Conversation:
     """Start a conversation with the Copilot with a message, which it answers."""
+    copilot_switch.check_on()
     conversation_id, turn_id = conversations.start(db, handler, request.message)
     ask_for_the_turn(db, conversation_id, turn_id, sign_in)
     return conversations.conversation(db, conversation_id, handler)
@@ -82,6 +83,7 @@ def send_message(
     db: Database,
 ) -> Conversation:
     """Send the Copilot a message in a conversation once its last turn has ended."""
+    copilot_switch.check_on()
     turn_id = conversations.next_turn(db, conversation_id, handler, request.message)
     ask_for_the_turn(db, conversation_id, turn_id, sign_in)
     return conversations.conversation(db, conversation_id, handler)
@@ -98,6 +100,7 @@ def answer_confirmation(
     db: Database,
 ) -> Conversation:
     """Answer the confirmation card a turn shows, which the Copilot carries on from."""
+    copilot_switch.check_on()
     turn = conversations.waiting_turn(db, conversation_id, request.turn_id, handler)
     conversations.record_answer(db, turn, request.answer)
     commit_and_ask(

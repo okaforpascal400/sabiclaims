@@ -9,7 +9,6 @@ import random
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 import httpx
@@ -17,7 +16,7 @@ import pytest
 
 from agent import connection
 from agent.copilot import turns
-from agent.tests.copilot_driver import Copilot
+from agent.tests.copilot_driver import Copilot, ended
 from agent.tests.credentials import CREDENTIALS
 from agent.tests.invoking import (
     ACCEPTED,
@@ -33,7 +32,6 @@ from backend import copilot_service
 from backend.tests.claim_requests import held
 from backend.tests.copilot_requests import (
     answer,
-    conversation_of,
     finish_turn,
     latest,
     send_message,
@@ -337,17 +335,6 @@ def test_a_pause_in_one_process_is_answered_in_another(
     assert decision["signed_off_by"] == "Dana Whitfield"
 
 
-def ended(dashboard, conversation_id):
-    """The conversation's latest turn, once the Copilot has stopped working on it."""
-    deadline = time.monotonic() + SETTLE
-    while (turn := latest(conversation_of(dashboard, conversation_id).json()))[
-        "status"
-    ] == "working":
-        assert time.monotonic() < deadline, "The Copilot didn't end the turn"
-        time.sleep(0.01)
-    return turn
-
-
 def test_the_app_and_the_copilot_on_the_laptop_end_to_end(
     client, copilot: Copilot, copilot_app, monkeypatch, caplog
 ):
@@ -364,7 +351,7 @@ def test_the_app_and_the_copilot_on_the_laptop_end_to_end(
     held(client, "CLM-1008", 2240.0)
     own = token(DANA)
     with serving(app.module.app) as address:
-        monkeypatch.setenv(copilot_service.COPILOT, address)
+        monkeypatch.setattr(copilot_service, "LOCAL_COPILOT", address)
         copilot.model = stub("Nothing needs you.")
         started_one = start_conversation(dashboard, access_token=own)
         conversation_id = started_one.json()["conversation_id"]

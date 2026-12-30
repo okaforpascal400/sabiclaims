@@ -169,7 +169,7 @@ def started(run: dict[str, Any]) -> str:
 
 @tool
 def what_needs_a_handler(runtime: ToolRuntime[CopilotContext]) -> str:
-    """List what in the queue needs a handler: held payouts, referrals and the rest."""
+    """Get what needs a handler: held payouts, referrals and claims to dispatch."""
     return as_json(needs_a_handler(app_api.list_claims(sign_in_of(runtime))))
 
 

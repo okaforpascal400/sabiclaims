@@ -1,8 +1,9 @@
-"""The app's two routes to the Copilot: its AgentCore app's /invocations on the
-laptop, with no key, or its runtime on AgentCore Runtime through boto3, in the
-conversation's session; what the handler gets when the Copilot takes a turn,
-refuses it, can't be reached, gives an error answer or doesn't answer in time; and
-the handler's sign-in kept out of botocore's report lines."""
+"""The app's routes to the Copilot: its AgentCore app's /invocations on the laptop,
+with no key, or behind the agent's service, with the agent's; or its runtime on
+AgentCore Runtime through boto3, in the conversation's session; what the handler gets
+when the Copilot takes a turn, refuses it, can't be reached, gives an error answer or
+doesn't answer in time; and the handler's sign-in kept out of botocore's report
+lines."""
 
 import io
 import json
@@ -86,19 +87,21 @@ def test_the_sign_in_passed_on_is_the_handlers_own(dashboard, copilot_calls):
     assert copilot_calls[0]["sign_in"] == own
 
 
-def test_the_laptop_route_is_at_undercover_copilot(
-    dashboard, copilot_answers, monkeypatch
+def test_at_undercover_copilot_a_turn_goes_with_the_agents_key(
+    dashboard, copilot_answers, monkeypatch, agent_key
 ):
     sent = []
 
     def accept(request):
-        sent.append(str(request.url))
+        sent.append((str(request.url), request.headers["Authorization"]))
         return httpx.Response(200, json={"accepted": True})
 
     copilot_answers(accept)
-    monkeypatch.setenv(copilot_service.COPILOT, "http://copilot.example.com:9001")
+    monkeypatch.setenv(copilot_service.COPILOT, "https://agent.example.com/copilot")
     assert start_conversation(dashboard).status_code == 202
-    assert sent == ["http://copilot.example.com:9001/invocations"]
+    assert sent == [
+        ("https://agent.example.com/copilot/invocations", f"Bearer {agent_key}")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -120,6 +123,7 @@ def test_the_laptop_route_is_at_undercover_copilot(
             ),
         ),
         (raising(httpx.ReadTimeout("Timed out")), (503, NO_ANSWER, "working")),
+        (answering(504, b"The answer was lost"), (503, NO_ANSWER, "working")),
     ],
 )
 def test_on_the_laptop_route(dashboard, copilot_answers, answer, outcome):
