@@ -1,6 +1,6 @@
 # Plan: the Copilot in SabiClaims
 
-This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, with a memory that doesn't need AWS, a confirmation before every change, new skills for WhatsApp claims, and an evaluation. It was approved on December 29, 2026, with the decisions below. Nothing in it is built yet.
+This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, with a memory that doesn't need AWS, a confirmation before every change, new skills for WhatsApp claims, and an evaluation. It was approved on December 29, 2026, with the decisions below. Phase 0 is done; nothing after it is built yet.
 
 **The order**
 
@@ -104,7 +104,7 @@ The Copilot has no way to record a decision, so it can't approve a claim. The de
 
 ## Phase 0: The laptop's own database
 
-Today the laptop's `.env` names the live site's Supabase project, so `npm run seed` on the laptop would drop and rebuild the live site's tables. After this phase the laptop can't reach the live database at all.
+Before this phase the laptop's `.env` named the live site's Supabase project, so `npm run seed` on the laptop would have dropped and rebuilt the live site's tables. Since it, the laptop can't reach the live database at all.
 
 **By hand, by Pascal**
 - A second free Supabase project, `sabiclaims-dev`, in Frankfurt like the live one, with sign-ups off and a user for Dana, Marcus, Priya and Pascal.
@@ -119,10 +119,10 @@ Today the laptop's `.env` names the live site's Supabase project, so `npm run se
 **Success criteria**
 - [x] `.env` holds no value of the live project's but the OpenRouter keys, which aren't Supabase's.
 - [x] With the live project's name in `DATABASE_URL` and a made-up password, `npm run seed` is refused before it connects.
-- [ ] `npm run seed` fills the new project, and Dana, Marcus, Priya and Pascal sign in on the laptop. Not yet: Supabase refuses the database password in `.env`, so the seed can't connect. All four sign in through the new project, on a local SQLite database.
-- [ ] The live site's claims, read through its own API, are the same before and after that seed.
+- [x] `npm run seed` fills the new project, and Dana, Marcus, Priya and Pascal sign in on the laptop.
+- [x] The live site's claims, read through its own API, are the same before and after that seed.
 - [x] The live site still works: `/api/health/database` answers ok and the demo opens.
-- [ ] Nothing in this phase writes to the live database.
+- [x] Nothing in this phase writes to the live database.
 
 The free plan pauses a project after a week without activity. The laptop's may pause; restore it from the Supabase dashboard. The live one keeps its daily keep-alive.
 
@@ -300,7 +300,7 @@ Built with phase 3 (CP-01 to CP-10 and CP-14), extended in phases 4 and 5, and r
 
 ## Things to know
 
-- Until phase 0 is done, `npm run seed` on the laptop resets the live site. Don't run it, or `npm run dev`, before then.
+- `npm run seed` and `npm run dev` on the laptop use the laptop's own project, `sabiclaims-dev`, and never the live site's.
 - Between phases 1 and 3, a dispatch, an evaluation or a send back goes ahead as soon as a handler asks the Copilot for it. That is on the laptop only.
 - Each deploy, and each change by the on/off scripts or the nightly job, replaces the running copy and stops a turn in progress. The turn shows as stopped 20 minutes after it began, and a waiting confirmation is kept.
 
