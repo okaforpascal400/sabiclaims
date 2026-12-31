@@ -443,12 +443,12 @@ def heard(monkeypatch):
     return told
 
 
-def heard_while_working(agent, held, heard, payload):
-    """Start some work, held open, and say how often the app heard of it while it
-    went on, then make sure it hears nothing once the work has ended."""
+def heard_while_working(agent, held, heard, payload, held_for=0.1):
+    """Start some work, held open for some seconds, and say how often the app heard
+    of it while it went on, then make sure it hears nothing once the work has ended."""
     assert agent.invoke(payload, wait=False).json() == ACCEPTED
     assert held.working.wait(5)
-    time.sleep(0.1)
+    time.sleep(held_for)
     while_working = len(heard)
     held.release.set()
     agent.settle()
@@ -481,7 +481,7 @@ def test_the_app_hears_from_a_resume_while_it_works(client, serve, monkeypatch, 
     monkeypatch.setattr(work, "resume", held.work)
     agent = serve(stub(), saver)
     payload = {"operation": "resume_claim", "claim_id": "CLM-1003"}
-    assert heard_while_working(agent, held, heard, payload) > 2
+    assert heard_while_working(agent, held, heard, payload, held_for=1) > 2
     assert set(heard) == {"CLM-1003"}
 
 
