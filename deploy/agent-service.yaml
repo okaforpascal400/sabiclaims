@@ -1,13 +1,18 @@
 # The agent's Cloud Run service: its AgentCore app, the only container with a port,
-# and the context layer beside it as a sidecar on 127.0.0.1:8006, with no port of
-# its own. The agent reaches the context layer only when a run builds its claim
-# agents, so neither waits for the other to start. One copy, always running, with
-# CPU while no request is open, since the agent works each piece of work on a
-# thread after it answers. The instance has 1 vCPU, the least Cloud Run allows a
-# copy taking several requests at once: 0.75 for the agent, which used about
-# 370 MB in a dispatch, and 0.25 for the context layer. agent-off.ps1 lets it
-# scale to zero between demos; deploy.sh turns it back on. deploy.sh fills in
-# each ${...}.
+# and two sidecars with no port of their own: the handlers' Copilot on
+# 127.0.0.1:8081, the agent's image started as the Copilot's app, and the context
+# layer on 127.0.0.1:8006. A message reaches the Copilot only through the agent's
+# /copilot/invocations, which checks the key and never passes it on. The Copilot is
+# given two secrets, and neither the agent's key nor the intake key, though it runs as
+# the service's one account, which may read all four in Secret Manager. Each container
+# reaches the others only once there's work, so none waits for another to start.
+#
+# One copy, always running, with CPU while no request is open, since the agent works
+# each piece of work on a thread after it answers. The instance has 1 vCPU, the least
+# Cloud Run allows a copy taking several requests at once: 0.5 for the agent, which
+# used about 370 MB in a dispatch, and 0.25 each for the Copilot and the context layer.
+# agent-off.ps1 lets it scale to zero between demos; deploy.sh turns it back on.
+# deploy.sh fills in each ${...}.
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
@@ -32,7 +37,7 @@ spec:
             - containerPort: 8080
           resources:
             limits:
-              cpu: "0.75"
+              cpu: "0.5"
               memory: 1Gi
           startupProbe:
             httpGet:
@@ -61,6 +66,27 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: undercover-intake-key
+                  key: latest
+        - name: copilot
+          image: ${AGENT_IMAGE}
+          command: ["uvicorn"]
+          args: ["agent.copilot.entrypoint:app", "--host", "127.0.0.1", "--port", "8081"]
+          resources:
+            limits:
+              cpu: "0.25"
+              memory: 512Mi
+          env:
+            - name: UNDERCOVER_API
+              value: ${BACKEND_URL}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-agent-database-url
+                  key: latest
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: undercover-openrouter-api-key
                   key: latest
         - name: context
           image: ${CONTEXT_IMAGE}

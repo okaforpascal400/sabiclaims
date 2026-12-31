@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Deploys UnderCover's backend and agent to Cloud Run, as docs/PLAN_CLOUD_RUN.md
 # says: builds the images on Cloud Build from a clean checkout, then deploys the
-# agent and the demo's Copilot, each with the context layer as its sidecar, and the
-# backend, each from its service file with every ${...} filled in. It creates the
-# Artifact Registry repository, the demo's queue and the service accounts if they're
-# missing, but never a secret: each secret a service file names must already be in
-# Secret Manager.
+# agent, with the handlers' Copilot and the context layer as its sidecars, the demo's
+# Copilot, with a context layer of its own, and the backend, each from its service file
+# with every ${...} filled in. It creates the Artifact Registry repository, the demo's
+# queue and the service accounts if they're missing, but never a secret: each secret a
+# service file names must already be in Secret Manager.
 #
 # It deploys only with the live Supabase project's address, never the laptop's:
 #
@@ -28,7 +28,7 @@ DEMO_COPILOT_SERVICE=deploy/demo-copilot-service.yaml
 BACKEND_SERVICE=deploy/backend-service.yaml
 FILLED_IN=(REGION BACKEND AGENT BACKEND_ACCOUNT AGENT_ACCOUNT BACKEND_IMAGE AGENT_IMAGE
   CONTEXT_IMAGE BACKEND_URL AGENT_URL VITE_SUPABASE_URL DEMO_COPILOT DEMO_COPILOT_ACCOUNT
-  DEMO_COPILOT_URL DEMO_QUEUE_NAME DEMO_QUEUE_ACCOUNT)
+  DEMO_COPILOT_URL DEMO_QUEUE_NAME DEMO_QUEUE_ACCOUNT AGENT_FULL_NAME)
 
 fail() {
   echo "deploy: $*" >&2
@@ -129,6 +129,13 @@ deploy_service() {
     --member="$caller" --role=roles/run.invoker >/dev/null
 }
 
+# Let the backend read the agent's service, and only that one, to know whether the
+# Copilot is on. The role changes nothing and calls nothing.
+let_the_backend_read_the_agent() {
+  gcloud run services add-iam-policy-binding "$AGENT" --project="$PROJECT" --region="$REGION" \
+    --member="serviceAccount:$BACKEND_ACCOUNT" --role=roles/run.viewer >/dev/null
+}
+
 check_supabase
 check_gcloud
 check_inputs
@@ -141,6 +148,7 @@ CONTEXT_IMAGE="$IMAGES/context:$TAG"
 BACKEND_URL="https://$BACKEND-$NUMBER.$REGION.run.app"
 AGENT_URL="https://$AGENT-$NUMBER.$REGION.run.app"
 BACKEND_ACCOUNT="$BACKEND@$PROJECT.iam.gserviceaccount.com"
+AGENT_FULL_NAME="projects/$PROJECT/locations/$REGION/services/$AGENT"
 AGENT_ACCOUNT="$AGENT@$PROJECT.iam.gserviceaccount.com"
 DEMO_COPILOT_URL="https://$DEMO_COPILOT-$NUMBER.$REGION.run.app"
 DEMO_COPILOT_ACCOUNT="$DEMO_COPILOT@$PROJECT.iam.gserviceaccount.com"
@@ -158,6 +166,7 @@ ensure_service_account "$BACKEND" "$BACKEND_SERVICE"
 ensure_queue
 build_images
 deploy_service "$AGENT_SERVICE" allUsers
+let_the_backend_read_the_agent
 deploy_service "$DEMO_COPILOT_SERVICE" "serviceAccount:$DEMO_QUEUE_ACCOUNT"
 deploy_service "$BACKEND_SERVICE" allUsers
 echo "The backend:        $BACKEND_URL"

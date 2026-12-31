@@ -33,6 +33,12 @@ spec:
               value: ${VITE_SUPABASE_URL}
             - name: UNDERCOVER_AGENT
               value: ${AGENT_URL}
+            # The handlers' Copilot, behind the agent, and the agent's service by its
+            # full name, whose minimum copies say whether the Copilot is on.
+            - name: UNDERCOVER_COPILOT
+              value: ${AGENT_URL}/copilot
+            - name: UNDERCOVER_AGENT_SERVICE
+              value: ${AGENT_FULL_NAME}
             # The demo's Copilot, the queue that calls it, and the account it calls as.
             - name: UNDERCOVER_DEMO_COPILOT
               value: ${DEMO_COPILOT_URL}

@@ -141,7 +141,7 @@ The free plan pauses a project after a week without activity. The laptop's may p
 5. **The sidebar's message.** The refusal's own words, "The Copilot is off. Turn the agent on to use it.", show under the conversation, where the sidebar already shows every refusal, and the message stays in the box. So the dashboard needs a test and no new code.
 6. **Then live, on the laptop:** the Copilot with `npm run dev` as Dana and as Pascal, a reload, the guest, and the same question through the forwarding route. Fix what's found wrong.
 
-Going live adds the container, both settings and the role; none of them is in `deploy/` yet.
+Going live deploys the container, both settings and the role, which are in `deploy/` since December 31, 2026.
 
 **Tests:** the forwarding route with the right key, a wrong key and none, and the key left out of what it forwards; the off check, on, off and unreachable; the sidebar's off message.
 
@@ -249,8 +249,8 @@ Found live and fixed: on a queue no dispatch had worked yet, the Copilot answere
 
 Only after every criterion of phases 1 to 5 is ticked, but those marked for going live, and the evaluation passes. Each step on Google Cloud, Vercel or the live database waits for a yes.
 
-- The Copilot's container in `deploy/agent-service.yaml`, and `UNDERCOVER_COPILOT` for the backend.
-- One new secret, `COPILOT_PASS_KEY`, which signs Copilot passes (without it the backend answers a message with a 503), and a role for the backend that can only read the agent service's settings.
+- The Copilot's container in `deploy/agent-service.yaml`, and `UNDERCOVER_COPILOT` and `UNDERCOVER_AGENT_SERVICE` for the backend. They're in `deploy/`, tested and not deployed.
+- One new secret, `COPILOT_PASS_KEY`, which signs Copilot passes (without it the backend answers a message with a 503), and a role for the backend that can only read the agent service's settings: `roles/run.viewer` on that one service, which `deploy.sh` grants.
 - The live database gets its additions by hand, before the new backend is deployed, since the new backend can't read conversations without them. They are additions only, in the `undercover` schema: no reseed, and no existing row changed.
   - `copilot_turns.confirmation_result` (json) and `copilot_turns.taken_at` (text)
   - `conversations.visitor_id` (text), with its index
