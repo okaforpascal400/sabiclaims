@@ -9,9 +9,9 @@ Every `gcloud` command runs with the `undercover` configuration active and names
 | Part | Where | How |
 |---|---|---|
 | Backend | Cloud Run service `undercover-backend` | `deploy/backend.Dockerfile`: the `server` dependency group, `backend/`, `data/` and `context/` (seeding an empty database reads it), uvicorn on `$PORT`. Public: the dashboard and Meta's webhook reach it, and it checks sign-ins and keys itself. At most 3 copies, 1 vCPU, 1 GiB. |
-| Agent | Cloud Run service `undercover-agent` | `deploy/agent.Dockerfile`: the `runtime` dependency group and `agent/`, uvicorn on `$PORT`. One copy, always on (`min 1 / max 1`), with CPU while no request is open (`cpu-throttling: false`), since it works each dispatch, round, resume and intake turn on a thread after it answers. 0.75 vCPU, 1 GiB: the worker used about 370 MB in a dispatch. From the next deploy, 0.5 vCPU, to make room for the Copilot. `deploy/agent-off.ps1` lets it scale to zero between demos (see Turning the agent on and off). Public at the network level; every request but the health check needs the app's key, which the agent checks itself in the `Authorization` header Cloud Run's own sign-in would use. |
+| Agent | Cloud Run service `undercover-agent` | `deploy/agent.Dockerfile`: the `runtime` dependency group and `agent/`, uvicorn on `$PORT`. One copy, always on (`min 1 / max 1`), with CPU while no request is open (`cpu-throttling: false`), since it works each dispatch, round, resume and intake turn on a thread after it answers. 0.5 vCPU, 1 GiB: the worker used about 370 MB in a dispatch. It had 0.75 vCPU until December 31, 2026, when the Copilot came in beside it. `deploy/agent-off.ps1` lets it scale to zero between demos (see Turning the agent on and off). Public at the network level; every request but the health check needs the app's key, which the agent checks itself in the `Authorization` header Cloud Run's own sign-in would use. |
 | Context layer | A sidecar in `undercover-agent` | `deploy/context.Dockerfile`: the `context` dependency group and `context/`, `python -m context` on `127.0.0.1:8006`, exactly as on the laptop. It has no port of its own, so only the agent's container can reach it. Neither waits for the other to start: the agent reaches the context layer only when a run builds its claim agents, and a run that finds it down stops with "The context layer isn't answering". 0.25 vCPU, 256 MiB. No code changes. |
-| Copilot | Not deployed; in `deploy/` for the next deploy | The handlers' Copilot is a second sidecar in the agent's service, 0.25 vCPU and 512 MiB, and the public demo's a service of its own (`docs/PLAN_COPILOT.md`). Until they go live the dashboard is built with `VITE_HIDE_COPILOT=true`, which leaves the sidebar out. |
+| Copilot | A sidecar in `undercover-agent`, and the Cloud Run service `undercover-demo-copilot` | Live since December 31, 2026. The handlers' Copilot is a second sidecar in the agent's service, 0.25 vCPU and 512 MiB, on and off with it. The public demo's is a private service of its own, which only the queue may call and which works with the agent off (`docs/PLAN_COPILOT.md`). |
 | Dashboard | Vercel | `npm run build`, with a rewrite of `/api/*` to the backend, so the browser calls the dashboard's own origin and the backend needs no CORS. |
 | Database | Supabase | The backend on the session pooler (port 5432), the agent on the transaction pooler (port 6543). See the connection budget below. |
 | Images | Cloud Build | `deploy/cloudbuild.yaml` builds all three in parallel on Google's machines, never on the laptop, and pushes them to Artifact Registry `europe-west3-docker.pkg.dev/undercover-live-pascal/undercover/{backend,agent,context}`, tagged with the commit. |
@@ -45,8 +45,8 @@ The secrets go into Secret Manager by hand (Phase 2), never through a file in th
 | `UNDERCOVER_INTAKE_KEY` | yes | yes | secret `undercover-intake-key` | a new random key for production |
 | `VITE_SUPABASE_URL` | yes | — | plain | the Supabase project's address |
 | `UNDERCOVER_AGENT` | yes | — | plain | `https://undercover-agent-<project number>.europe-west3.run.app` |
-| `UNDERCOVER_COPILOT` | from the next deploy | — | plain | `UNDERCOVER_AGENT`'s address and `/copilot` |
-| `UNDERCOVER_AGENT_SERVICE` | from the next deploy | — | plain | `projects/undercover-live-pascal/locations/europe-west3/services/undercover-agent` |
+| `UNDERCOVER_COPILOT` | yes | — | plain | `UNDERCOVER_AGENT`'s address and `/copilot` |
+| `UNDERCOVER_AGENT_SERVICE` | yes | — | plain | `projects/undercover-live-pascal/locations/europe-west3/services/undercover-agent` |
 | `UNDERCOVER_API` | — | yes | plain | `https://undercover-backend-<project number>.europe-west3.run.app` |
 | `UNDERCOVER_CONTEXT` | — | not set | — | the default, `http://127.0.0.1:8006/mcp`, is the sidecar |
 | `MODEL_NAME`, `FREE_MEDIA_MODEL` | optional | optional | plain | only on the free route |
@@ -54,11 +54,11 @@ The secrets go into Secret Manager by hand (Phase 2), never through a file in th
 | `WHATSAPP_*` (four) | optional (Phase 6) | — | secrets | without them, the phone simulator stays on |
 | `K_SERVICE`, `PORT` | set by Cloud Run | set by Cloud Run | — | — |
 
-From the next deploy the Copilot's container is given `UNDERCOVER_API`, the agent's `DATABASE_URL` and `OPENROUTER_API_KEY`, and nothing else. `docs/PLAN_COPILOT.md` has the demo's Copilot's settings and the key that signs Copilot passes.
+The Copilot's container is given `UNDERCOVER_API`, the agent's `DATABASE_URL` and `OPENROUTER_API_KEY`, and nothing else. `docs/PLAN_COPILOT.md` has the demo's Copilot's settings and the key that signs Copilot passes.
 
 These stay unset, as on the laptop today: `UNDERCOVER_AGENT_RUNTIME`, `UNDERCOVER_COPILOT_RUNTIME`, `UNDERCOVER_GATEWAY_URL`, `UNDERCOVER_MEMORY_ID` and every `AGENTCORE_CREDENTIAL_*`. Those are AgentCore's, and without them the agent calls the context layer directly and reads its keys from its environment.
 
-Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_HIDE_COPILOT=true`.
+Vercel's environment: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. `VITE_HIDE_COPILOT=true` was there until December 31, 2026, when the Copilot went live; set again and deployed, it hides the sidebar.
 
 A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `deploy.sh` works out both services' URLs before either exists.
 
@@ -98,11 +98,11 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 ### Phase 4: The dashboard on Vercel
 
 - [x] `vercel.json` with `buildCommand: npm run build`, `outputDirectory: dashboard/dist`, `installCommand: npm ci --ignore-scripts` (the `prepare` script's lefthook and Playwright have no place on Vercel) and a rewrite of `/api/:path*` to `https://undercover-backend-902517083775.europe-west3.run.app/api/:path*`. Every other path falls back to `index.html`, so a link like `/claims/CLM-1001` opens the app. `.vercelignore` uploads only `dashboard/`, `package.json`, `package-lock.json` and `vercel.json`, never `.env`.
-- [x] Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_HIDE_COPILOT=true`, for production, set with `vercel env add <name> production`. The built `copilotShown()` returns false.
+- [x] Vercel's environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_HIDE_COPILOT=true`, for production, set with `vercel env add <name> production`. The built `copilotShown()` returned false. `VITE_HIDE_COPILOT` was removed on December 31, 2026, and production deployed again, so the sidebar shows.
 - [x] The project `undercover-live` on the personal Hobby scope `okafor-pascals-projects`, linked with `vercel link` (its `.vercel/` is in `.gitignore`) and deployed with `npx vercel deploy --prod --scope okafor-pascals-projects`. No Git repository is connected, so nothing deploys on a push. It serves at `https://undercover-live.vercel.app`, and `/api/health` there answers `{"status":"ok"}` from the backend.
 - [x] Later, the public name SabiClaims: `https://sabiclaims.vercel.app` is the project's main address, added with `vercel domains add sabiclaims.vercel.app undercover-live`, and `vercel.json` redirects every path on `undercover-live.vercel.app` to it with a 308. The Vercel project, the Cloud Run services and the code keep the name UnderCover.
 - [ ] Supabase Auth, under Authentication, URL Configuration: Site URL `https://sabiclaims.vercel.app`, and add `https://sabiclaims.vercel.app/**` to the redirect URLs, keeping `http://localhost:5173/**` for the laptop. Handlers sign in with an email and password, which sends them nowhere, so sign-in works without it; the Site URL is where Supabase's own emails, such as a password reset, send people.
-- [ ] Signing in as Dana Whitfield shows the queue, with no Copilot sidebar.
+- [x] Signing in as a handler shows the queue, now with the Copilot's sidebar. Checked as Okafor Pascal (HND-05) on January 2, 2027.
 
 ### Phase 5: End to end
 
@@ -118,7 +118,7 @@ A Cloud Run URL is `https://<service>-<project number>.<region>.run.app`, so `de
 
 ## Cost
 
-The agent is the main cost, and only while it's on. On, its one instance has 1 vCPU and 1.25 GiB (1.75 GiB from the next deploy, with the Copilot, up to half a cent an hour more), billed every second at Cloud Run's instance-based rates: $0.000018 a vCPU-second and $0.000002 a GiB-second in Tier 1, about 40% more in Tier 2, where Frankfurt is. That is about $0.07 to $0.10 an hour, or $55 to $75 a month left on. The free tier, 240,000 vCPU-seconds and 450,000 GiB-seconds a month, is counted at Tier 1 prices, so in Frankfurt it covers the first 47 hours or so each month, not the 66 it would in a Tier 1 region. Off, it costs nothing; the backend scales to zero between requests too, and the five secrets, the images in Artifact Registry and Cloud Build's uploads cost well under a dollar a month.
+The agent is the main cost, and only while it's on. On, its one instance has 1 vCPU and 1.75 GiB, 512 MiB of it the Copilot's (up to half a cent an hour), billed every second at Cloud Run's instance-based rates: $0.000018 a vCPU-second and $0.000002 a GiB-second in Tier 1, about 40% more in Tier 2, where Frankfurt is. That is about $0.07 to $0.10 an hour, or $55 to $75 a month left on. The free tier, 240,000 vCPU-seconds and 450,000 GiB-seconds a month, is counted at Tier 1 prices, so in Frankfurt it covers the first 47 hours or so each month, not the 66 it would in a Tier 1 region. The Copilot doesn't shorten them: the vCPU runs out first, and it shares the one there. Off, it costs nothing; the backend scales to zero between requests too, and the secrets, the images in Artifact Registry and Cloud Build's uploads cost well under a dollar a month.
 
 ### Turning the agent on and off
 

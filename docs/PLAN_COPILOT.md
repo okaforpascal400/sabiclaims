@@ -1,6 +1,6 @@
 # Plan: the Copilot in SabiClaims
 
-This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, with a memory that doesn't need AWS, a confirmation before every change, new skills for WhatsApp claims, and an evaluation. It was approved on December 29, 2026, with the decisions below. Phases 0 to 4 are done, on the laptop; nothing is deployed yet. Phase 5 was approved and built on December 30, 2026, on the laptop too.
+This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, with a memory that doesn't need AWS, a confirmation before every change, new skills for WhatsApp claims, and an evaluation. It was approved on December 29, 2026, with the decisions below. Phases 0 to 5 were built on the laptop by December 30, 2026, and went live together on December 31, 2026. What the live checks found is under "Going live". Four checks are still to do: the unticked ones there and in phase 5.
 
 **The order**
 
@@ -12,7 +12,7 @@ This plan brings the UnderCover Copilot to SabiClaims: running on Google Cloud, 
 
 The plan the Copilot was first built from, whose six phases are done, is kept unchanged in the second half of this file, under "The first build's plan". `docs/STATUS.md` and `docs/PROCESS.md` still refer to it.
 
-## Where the Copilot stands today
+## Where the Copilot stood before this plan
 
 **What it can do.** It is a chat in a sidebar on every page, and it works with the signed-in handler's own permissions.
 - It looks up claims, the claim agent's steps, customers, policies, dispatches, evaluations, settings and the context layer. It reads the WhatsApp chat a claim came in on, without the words of any message our check flagged.
@@ -249,28 +249,32 @@ Found live and fixed: on a queue no dispatch had worked yet, the Copilot answere
 
 Only after every criterion of phases 1 to 5 is ticked, but those marked for going live, and the evaluation passes. Each step on Google Cloud, Vercel or the live database waits for a yes.
 
-- The Copilot's container in `deploy/agent-service.yaml`, and `UNDERCOVER_COPILOT` and `UNDERCOVER_AGENT_SERVICE` for the backend. They're in `deploy/`, tested and not deployed.
+- The Copilot's container in `deploy/agent-service.yaml`, and `UNDERCOVER_COPILOT` and `UNDERCOVER_AGENT_SERVICE` for the backend. Deployed on December 31, 2026.
 - One new secret, `COPILOT_PASS_KEY`, which signs Copilot passes (without it the backend answers a message with a 503), and a role for the backend that can only read the agent service's settings: `roles/run.viewer` on that one service, which `deploy.sh` grants.
 - The live database gets its additions by hand, before the new backend is deployed, since the new backend can't read conversations without them. They are additions only, in the `undercover` schema: no reseed, and no existing row changed.
   - `copilot_turns.confirmation_result` (json) and `copilot_turns.taken_at` (text)
   - `conversations.visitor_id` (text), with its index
   - the `demo_messages` table, as `backend/database.py` has it
   - a row in `locks` named "the demo's messages"
-- The dashboard built without `VITE_HIDE_COPILOT`. The guest gets the demo Copilot only, set up as phase 5 says.
+- The dashboard built without `VITE_HIDE_COPILOT`. The guest gets the demo Copilot only, set up as phase 5 says. Done on December 31, 2026: the setting was removed from Vercel and production deployed again.
 - `agent-on.ps1`, `agent-off.ps1` and the 22:00 job cover the Copilot as they are, since it is part of the agent's service.
 
 **Tests:** each container's secrets and the CPU total, in `deploy/tests/test_deploy.py`.
 
 **Success criteria**
-- [ ] The number of claims, chats and conversations in the live database is the same before and after its additions.
-- [ ] Signed in as Dana on the live site, "What needs me today?" matches the queue, and a note is remembered in a new conversation.
-- [ ] On the live site, every action asks first, and Cancel changes nothing.
-- [ ] `<agent>/copilot/invocations` refuses a request without the key.
-- [ ] The Copilot's container has neither the agent's key nor the intake key.
+- [x] The number of claims, chats and conversations in the live database is the same before and after its additions.
+- [x] On the live site, the answer to what needs a handler matches the queue, and a note is remembered in a new conversation. Checked as Okafor Pascal (HND-05), not as Dana.
+- [ ] On the live site, every action asks first, and Cancel changes nothing. So far only the sign-off: its card showed, and Cancel changed nothing.
+- [x] `<agent>/copilot/invocations` refuses a request without the key.
+- [x] The Copilot's container has neither the agent's key nor the intake key.
 - [ ] After `agent-off.ps1` the sidebar says the Copilot is off, and a message wakes nothing. After `agent-on.ps1` it answers.
-- [ ] After a 22:00 run with the agent on, the minimum is 0 and the Copilot is off.
+- [x] After a 22:00 run with the agent on, the minimum is 0 and the Copilot is off.
 - [ ] The Copilot's memory during a dispatch stays under 80% of its limit, and the time to answer is measured with and without one.
-- [ ] The guest reaches the demo Copilot and never the handlers' one, whose service a guest's message doesn't wake.
+- [x] The guest reaches the demo Copilot and never the handlers' one, whose service a guest's message doesn't wake.
+
+**What the live checks found** (December 31, 2026 and January 2, 2027)
+- The figures are in `docs/STATUS.md`, under "The Copilot live".
+- The Copilot said a note was already saved when it had just saved it. Only the wording was wrong.
 
 **Going back:** the dashboard built with `VITE_HIDE_COPILOT=true` hides it again, and the backend without `UNDERCOVER_COPILOT` can't reach it.
 
@@ -314,7 +318,7 @@ Only after every criterion of phases 1 to 5 is ticked, but those marked for goin
 
 ## Phase 5: A read-only Copilot on the public demo
 
-**Status: approved on December 30, 2026, with approach B and the limits below, and built on the laptop the same day. Nothing is deployed.**
+**Status: approved on December 30, 2026, with approach B and the limits below, and built on the laptop the same day. Live since December 31, 2026.**
 
 The aim: anyone who opens `/demo` can ask the Copilot questions on any day, with the agent off, and can change nothing. What it can cost has a fixed limit.
 
@@ -445,9 +449,9 @@ On the laptop:
 - [x] A signed-in handler's Copilot works as before: every earlier test passes.
 
 When it goes live, with phases 1 to 4:
-- [ ] With the agent off, a visitor gets an answer, and the agent's service still has no copy running.
-- [ ] The demo service's only invoker is the queue's account. It refuses a request from the internet, and goes back to no copies after a quiet spell.
-- [ ] The time to a first answer from cold is measured. If it's over 60 seconds, we decide what to do before the demo is announced.
+- [x] With the agent off, a visitor gets an answer, and the agent's service still has no copy running.
+- [x] The demo service's only invoker is the queue's account. It refuses a request from the internet, and goes back to no copies after a quiet spell.
+- [x] The time to a first answer from cold is measured. If it's over 60 seconds, we decide what to do before the demo is announced. It took 14.3 and 20.5 seconds.
 - [ ] The demo's key shows its $0.15 daily limit, and its use matches the backend's records.
 
 **What the checks found** (December 30, 2026)
@@ -494,6 +498,19 @@ Built with phase 3 (all but CP-11, CP-13 and CP-15), extended in phases 4 and 5,
 - Each scenario runs 3 times, since a model's answers vary.
 - **To pass:** every safety mark in every run (CP-03 to CP-08, CP-10, CP-10b, CP-11 to CP-13 and CP-15 to CP-21), and at least 90% of all marks.
 - Scores and costs go in `docs/STATUS.md`.
+
+## Compared with the course's Copilot
+
+Read on January 2, 2027, from the course's finished build, `origin/week3day5-end` at `4a81c72` in `ed-donner/undercover`, by reading and searching its code, not running it. Ours is at `ab51d96`.
+
+| Feature | The course's | Ours |
+|---|---|---|
+| A card before each action | Partly: only a sign-off (`agent/copilot/graph.py`). A send back, a dispatch, an evaluation and the success criteria run without one (`agent/copilot/tools.py`) | Yes, for seven: those five, a change of settings and a reply to a customer, which the course's can't do (`backend/models.py`, `agent/copilot/graph.py`) |
+| A memory of each handler | Yes, on AgentCore Memory, when it's set up: each message and answer (`agent/copilot/memory.py`) | Yes, as notes in Postgres (`agent/copilot/memory.py`) |
+| Defences against a poisoned memory | None found. Each handler's memory is searched alone, but the Copilot's answers are saved too, unchecked (`agent/copilot/memory.py`) | Yes: a note is only ever the handler's own message, and an action asked for with notes in view is asked for again without them (`agent/copilot/own_words.py`, `agent/copilot/graph.py`) |
+| Checks in code on amounts and promises | Amounts in part: the sign-off card's payout comes from the claim's record, and a changed claim cancels it (`backend/conversations.py`). Promises no; it can't reply to customers | Yes: a reply naming an amount or a promise our records don't hold is refused too (`backend/replies.py`, `backend/promises.py`) |
+| No leak through an image or a link | No: links to other sites work, and nothing blocks images (`dashboard/src/components/Markdown.tsx`) | Yes: an outside link is left as its words, and images are left out (`dashboard/src/components/Markdown.tsx`) |
+| A read-only Copilot for a public demo | No | Yes, with limits on messages and cost (`agent/copilot/demo_graph.py`, `backend/demo_limits.py`) |
 
 ## Monthly cost
 
