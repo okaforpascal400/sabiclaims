@@ -231,6 +231,7 @@ The Copilot went live on December 31, 2026, with the steps in `docs/PLAN_COPILOT
 - **The 22:00 job** turned the agent off that night, and it had no copies running until it was next turned on.
 - **A visitor, January 2, 2027, with the agent off:** an answer in 20.5 seconds from cold, for $0.00029. The agent stayed at no copies, and the demo's Copilot went back to none about 15 minutes after.
 - **A handler, January 2, as Okafor Pascal (HND-05), with the agent on:** "How did the latest dispatch go?" was answered correctly. "sign off CLM-1003" showed a card with the customer and $3,750.00; Cancel signed nothing off, and the claim still waits for sign-off. A preference for short answers was saved, and a new conversation knew it. HND-05's five turns on the live site, from December 31 on, cost $0.00225. The agent was then turned off, its minimum back at 0.
+- **The sign-ins, January 2:** Priya Raman's had the wrong address, `pascal.raman@undercover.example`, which matched no handler. It was corrected by hand to `priya.raman@undercover.example`, in Supabase's `auth.users` and `auth.identities`, with its password and id unchanged. All five sign-ins now match their handlers, HND-01 to HND-05. Signing in with the corrected one hasn't been tried.
 
 **Not checked live yet:** the cards of the other six actions, and a Confirm of any; the sidebar's "The Copilot is off" message; the Copilot's memory and speed during a dispatch; and the demo key's use against our records.
 
